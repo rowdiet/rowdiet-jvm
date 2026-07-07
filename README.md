@@ -19,8 +19,7 @@ mirrors the proven refinery-`#[test]` adopter pattern.
 
 ## Status
 
-Design settled, implementation pending. Empirical feasibility is fully proven (see the research
-verdict in the private spike bundle, `research/gradle-plugin-verdict.md`):
+Design settled, implementation pending. Empirical feasibility is fully proven:
 
 - Chicory **1.7.5** runs the rowdiet wasip1 reactor today — including the pg-exact module with
   real wasm exception handling (PostgreSQL's sigsetjmp error path fires and is caught in-wasm).
