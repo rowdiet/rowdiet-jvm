@@ -1,0 +1,59 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    `java-gradle-plugin`
+}
+
+group = "dev.rowdiet"
+version = "0.1.0"
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_11
+        freeCompilerArgs.add("-Xjdk-release=11")
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release = 11
+    options.encoding = "UTF-8"
+}
+
+dependencies {
+    implementation(project(":core"))
+}
+
+gradlePlugin {
+    plugins {
+        create("rowdiet") {
+            id = "dev.rowdiet.rowdiet"
+            implementationClass = "dev.rowdiet.gradle.RowdietPlugin"
+            displayName = "rowdiet"
+            description = "Postgres column-tetris linter: gates avoidable alignment padding in migration DDL"
+        }
+    }
+}
+
+val functionalTest: SourceSet = sourceSets.create("functionalTest")
+
+gradlePlugin.testSourceSets(functionalTest)
+
+dependencies {
+    "functionalTestImplementation"(platform(libs.junit.bom))
+    "functionalTestImplementation"(libs.junit.jupiter)
+    "functionalTestImplementation"(gradleTestKit())
+    "functionalTestRuntimeOnly"(libs.junit.platform.launcher)
+}
+
+val functionalTestTask = tasks.register<Test>("functionalTest") {
+    description = "Runs TestKit functional tests."
+    group = "verification"
+    testClassesDirs = functionalTest.output.classesDirs
+    classpath = functionalTest.runtimeClasspath
+    useJUnitPlatform()
+}
+
+tasks.check {
+    dependsOn(functionalTestTask)
+}
