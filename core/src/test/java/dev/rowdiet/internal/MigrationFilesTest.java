@@ -1,0 +1,99 @@
+package dev.rowdiet.internal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Ordering cases mirror rowdiet-core's version tests; collection mirrors fs.rs. */
+class MigrationFilesTest {
+    private static void assertOrder(String... names) {
+        for (int i = 0; i + 1 < names.length; i++) {
+            assertTrue(
+                    MigrationFiles.compareFileNames(names[i], names[i + 1]) < 0,
+                    names[i] + " should sort before " + names[i + 1]);
+            assertTrue(
+                    MigrationFiles.compareFileNames(names[i + 1], names[i]) > 0,
+                    names[i + 1] + " should sort after " + names[i]);
+        }
+    }
+
+    @Test
+    void numericNotLexicographic() {
+        assertOrder("V1__a.sql", "V2__b.sql", "V10__c.sql");
+    }
+
+    @Test
+    void subVersionsSortBetween() {
+        assertOrder("V1__a.sql", "V1_2__b.sql", "V2__c.sql");
+        assertOrder("V1718984460__a.sql", "V1718984460_1__b.sql", "V1718984461__c.sql");
+        assertOrder("V1.1__a.sql", "V1.2__b.sql");
+    }
+
+    @Test
+    void unversionedAfterVersioned() {
+        assertOrder("V9__a.sql", "R__seed_data.sql", "install.sql");
+    }
+
+    @Test
+    void prefixLetters() {
+        assertOrder("U1__undo.sql", "V2__x.sql");
+        assertOrder("B1__baseline.sql", "V2__x.sql");
+    }
+
+    @Test
+    void plainNumericPrefix() {
+        assertOrder("20240101_init.sql", "20240201_more.sql");
+    }
+
+    @Test
+    void versionlessPrefixIsUnversioned() {
+        assertNull(MigrationFiles.parseVersion("Vx.sql"));
+        assertNull(MigrationFiles.parseVersion("R__x.sql"));
+    }
+
+    @Test
+    void beyondU64SegmentsAreUnversioned() {
+        assertNull(MigrationFiles.parseVersion("V99999999999999999999__x.sql"));
+        long[] maxU64 = MigrationFiles.parseVersion("V18446744073709551615__x.sql");
+        assertEquals(1, maxU64.length);
+        assertOrder("V1__a.sql", "V18446744073709551615__b.sql");
+    }
+
+    @Test
+    void sqlExtensionMatchingIsCaseInsensitiveAndDotAware() {
+        assertTrue(MigrationFiles.hasSqlExtension("a.sql"));
+        assertTrue(MigrationFiles.hasSqlExtension("a.SQL"));
+        assertTrue(MigrationFiles.hasSqlExtension("a.b.sql"));
+        assertTrue(!MigrationFiles.hasSqlExtension(".sql"));
+        assertTrue(!MigrationFiles.hasSqlExtension("a.sqlx"));
+        assertTrue(!MigrationFiles.hasSqlExtension("sql"));
+        assertTrue(!MigrationFiles.hasSqlExtension("a."));
+    }
+
+    @Test
+    void collectGroupsByDirectoryThenVersionSorts(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("sub"));
+        touch(dir.resolve("V10__b.sql"));
+        touch(dir.resolve("V2__a.sql"));
+        touch(dir.resolve("R__seed.sql"));
+        touch(dir.resolve("upper.SQL"));
+        touch(dir.resolve("notes.txt"));
+        touch(dir.resolve("sub").resolve("V1__c.sql"));
+        List<String> names = MigrationFiles.collect(dir).stream()
+                .map(f -> dir.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
+                .collect(Collectors.toList());
+        assertEquals(List.of("V2__a.sql", "V10__b.sql", "R__seed.sql", "upper.SQL", "sub/V1__c.sql"), names);
+    }
+
+    private static void touch(Path file) throws IOException {
+        Files.write(file, new byte[0]);
+    }
+}
