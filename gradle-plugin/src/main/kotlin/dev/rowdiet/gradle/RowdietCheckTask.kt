@@ -49,6 +49,9 @@ abstract class RowdietCheckTask : DefaultTask() {
     @get:Input
     abstract val assumeTypes: MapProperty<String, String>
 
+    @get:Input
+    abstract val parser: Property<String>
+
     /** Base for report-relative source names; not an input because names are location-independent. */
     @get:Internal
     abstract val rootDirectory: DirectoryProperty
@@ -66,6 +69,7 @@ abstract class RowdietCheckTask : DefaultTask() {
         val config = RowdietConfig.builder()
             .failOver(gate.toLong())
             .assumeTypes(assumeTypes.get())
+            .parser(parser.get())
             .build()
         val analysis = Rowdiet.analyzeSources(sources, config)
         val report = reportFile.get().asFile

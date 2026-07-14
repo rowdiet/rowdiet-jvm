@@ -30,4 +30,11 @@ abstract class RowdietExtension {
      * Convention: `build/reports/rowdiet/rowdiet.json`.
      */
     abstract val reportFile: RegularFileProperty
+
+    /**
+     * Parser backend: `sqlparser` (embedded, convention) or `pg-exact` (the real PostgreSQL
+     * grammar — slower, parses everything; needs `dev.rowdiet:rowdiet-jvm-pgexact` on the build
+     * classpath).
+     */
+    abstract val parser: Property<String>
 }

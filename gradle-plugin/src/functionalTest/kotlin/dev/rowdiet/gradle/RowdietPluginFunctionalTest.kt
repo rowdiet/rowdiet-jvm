@@ -127,6 +127,22 @@ class RowdietPluginFunctionalTest {
     }
 
     @Test
+    fun `pg-exact backend is selectable and parses what sqlparser skips`() {
+        writeProject("rowdiet { parser = \"pg-exact\" }")
+        write(
+            "src/main/resources/db/migration/V1__booking.sql",
+            "CREATE TABLE booking (room int NOT NULL, during tsrange NOT NULL,"
+                + " EXCLUDE USING gist (room WITH =, during WITH &&));\n",
+        )
+        val result = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
+        assertTrue(result.output.contains("rowdiet: 1 table(s) analyzed, 0 with avoidable waste"))
+        val report = File(projectDir, "build/reports/rowdiet/rowdiet.json").readText()
+        assertTrue(report.contains("\"parser\":\"pg-exact\""))
+        assertTrue(report.contains("\"booking\""))
+    }
+
+    @Test
     fun `no sql files anywhere skips the task`() {
         writeProject("")
         val result = runner("rowdietCheck").build()

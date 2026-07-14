@@ -8,30 +8,30 @@ import com.dylibso.chicory.wasm.ChicoryException;
 import com.dylibso.chicory.wasm.WasmModule;
 import com.dylibso.chicory.wasm.types.ExportSection;
 import dev.rowdiet.RowdietException;
-import dev.rowdiet.wasm.RowdietModule;
+import dev.rowdiet.spi.RowdietBackend;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
  * The wasm ABI host: one fresh instance per call (~100 ms), which keeps calls isolated and
- * thread-safe. The module is a wasip1 reactor precompiled to JVM classes at build time —
- * {@link RowdietModule#create} is the machine factory, so no interpreter and no runtime compiler.
+ * thread-safe. Modules are wasip1 reactors precompiled to JVM classes at build time — the
+ * backend supplies the machine factory, so no interpreter path and no runtime compiler.
  */
 public final class WasmLint {
     private WasmLint() {
     }
 
-    public static String lint(String inputJson) {
+    public static String lint(String inputJson, RowdietBackend backend) {
         byte[] input = inputJson.getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream moduleOutput = new ByteArrayOutputStream();
         WasiOptions options = WasiOptions.builder().withStdout(moduleOutput).withStderr(moduleOutput).build();
         try (WasiPreview1 wasi = WasiPreview1.builder().withOptions(options).build()) {
-            Instance instance = Instance.builder(RowdietModule.load())
+            Instance instance = Instance.builder(backend.wasmModule())
                     .withImportValues(ImportValues.builder().addFunction(wasi.toHostFunctions()).build())
-                    .withMachineFactory(RowdietModule::create)
+                    .withMachineFactory(backend.machineFactory())
                     .withStart(false)
                     .build();
-            callInitializeIfExported(instance);
+            callInitializeIfExported(instance, backend.wasmModule());
             long inPtr = instance.export("rowdiet_alloc").apply(input.length)[0];
             instance.memory().write((int) inPtr, input);
             long packed = instance.export("rowdiet_lint").apply(inPtr, input.length)[0];
@@ -46,8 +46,7 @@ public final class WasmLint {
         }
     }
 
-    private static void callInitializeIfExported(Instance instance) {
-        WasmModule module = RowdietModule.load();
+    private static void callInitializeIfExported(Instance instance, WasmModule module) {
         ExportSection exports = module.exportSection();
         for (int i = 0; i < exports.exportCount(); i++) {
             if ("_initialize".equals(exports.getExport(i).name())) {

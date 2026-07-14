@@ -1,5 +1,6 @@
 package dev.rowdiet;
 
+import dev.rowdiet.internal.Backends;
 import dev.rowdiet.internal.InputJson;
 import dev.rowdiet.internal.MigrationFiles;
 import dev.rowdiet.internal.ModelParser;
@@ -45,7 +46,7 @@ public final class Rowdiet {
 
     /** Analyzes in-memory sources in the given order (order matters: later DDL folds onto earlier). */
     public static Analysis analyzeSources(List<SqlSource> sources, RowdietConfig config) {
-        return ModelParser.parse(lintJson(InputJson.build(sources, config)));
+        return ModelParser.parse(lintJson(InputJson.build(sources, config), config.parser()));
     }
 
     /** All {@code *.sql} under {@code dir} (recursive), version-ordered exactly like the CLI. */
@@ -60,10 +61,15 @@ public final class Rowdiet {
     /**
      * Raw ABI escape hatch: input JSON in, the module's output JSON out (the CLI's
      * {@code --format json} envelope plus a {@code parser} field). Errors come back as
-     * {@code {"error":"..."}} rather than an exception.
+     * {@code {"error":"..."}} rather than an exception. Runs the embedded sqlparser backend.
      */
     public static String lintJson(String inputJson) {
-        return WasmLint.lint(inputJson);
+        return lintJson(inputJson, RowdietConfig.PARSER_SQLPARSER);
+    }
+
+    /** Same escape hatch against a named backend ({@code sqlparser} or {@code pg-exact} add-on). */
+    public static String lintJson(String inputJson, String parser) {
+        return WasmLint.lint(inputJson, Backends.resolve(parser));
     }
 
     private static SqlSource readSource(Path dir, Path file) {

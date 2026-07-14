@@ -39,11 +39,22 @@ val functionalTest: SourceSet = sourceSets.create("functionalTest")
 
 gradlePlugin.testSourceSets(functionalTest)
 
+// Backends injected into the TestKit plugin classpath only — production consumers opt into
+// pg-exact by adding dev.rowdiet:rowdiet-jvm-pgexact to their build classpath themselves.
+val functionalTestBackends: Configuration by configurations.creating {
+    isCanBeConsumed = false
+}
+
 dependencies {
     "functionalTestImplementation"(platform(libs.junit.bom))
     "functionalTestImplementation"(libs.junit.jupiter)
     "functionalTestImplementation"(gradleTestKit())
     "functionalTestRuntimeOnly"(libs.junit.platform.launcher)
+    functionalTestBackends(project(":pgexact"))
+}
+
+tasks.pluginUnderTestMetadata {
+    pluginClasspath.from(functionalTestBackends)
 }
 
 val functionalTestTask = tasks.register<Test>("functionalTest") {

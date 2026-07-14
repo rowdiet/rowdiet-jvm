@@ -11,19 +11,26 @@ import java.util.OptionalLong;
  * analysis reports {@link Analysis#gateExceeded()} when any non-ignored table exceeds it (strictly
  * greater). Absent {@code failOver} means no gate. {@code assumeTypes} teaches unknown column
  * types, keyed by type name with the CLI's spec syntax as value: {@code varlena:ALIGN} or
- * {@code fixed:LEN:ALIGN} (align {@code c|s|i|d}).
+ * {@code fixed:LEN:ALIGN} (align {@code c|s|i|d}). {@code parser} selects the backend:
+ * {@code sqlparser} (embedded default) or {@code pg-exact} (the real PostgreSQL grammar, shipped
+ * separately as {@code dev.rowdiet:rowdiet-jvm-pgexact}).
  */
 public final class RowdietConfig {
+    public static final String PARSER_SQLPARSER = "sqlparser";
+    public static final String PARSER_PG_EXACT = "pg-exact";
+
     private final Long failOver;
     private final Map<String, String> assumeTypes;
+    private final String parser;
 
-    private RowdietConfig(Long failOver, Map<String, String> assumeTypes) {
+    private RowdietConfig(Long failOver, Map<String, String> assumeTypes, String parser) {
         this.failOver = failOver;
         this.assumeTypes = assumeTypes;
+        this.parser = parser;
     }
 
     public static RowdietConfig defaults() {
-        return new RowdietConfig(null, Collections.emptyMap());
+        return new RowdietConfig(null, Collections.emptyMap(), PARSER_SQLPARSER);
     }
 
     public static Builder builder() {
@@ -38,13 +45,18 @@ public final class RowdietConfig {
         return assumeTypes;
     }
 
+    public String parser() {
+        return parser;
+    }
+
     public RowdietConfig withFailOver(long limit) {
-        return new RowdietConfig(limit, assumeTypes);
+        return new RowdietConfig(limit, assumeTypes, parser);
     }
 
     public static final class Builder {
         private Long failOver;
         private final Map<String, String> assumeTypes = new LinkedHashMap<>();
+        private String parser = PARSER_SQLPARSER;
 
         private Builder() {
         }
@@ -64,8 +76,13 @@ public final class RowdietConfig {
             return this;
         }
 
+        public Builder parser(String parserName) {
+            this.parser = Objects.requireNonNull(parserName, "parserName");
+            return this;
+        }
+
         public RowdietConfig build() {
-            return new RowdietConfig(failOver, Collections.unmodifiableMap(new LinkedHashMap<>(assumeTypes)));
+            return new RowdietConfig(failOver, Collections.unmodifiableMap(new LinkedHashMap<>(assumeTypes)), parser);
         }
     }
 }

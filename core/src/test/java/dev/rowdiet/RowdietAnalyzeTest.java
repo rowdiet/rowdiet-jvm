@@ -131,6 +131,19 @@ class RowdietAnalyzeTest {
     }
 
     @Test
+    void missingBackendGivesActionableError() {
+        RowdietConfig pgExact = RowdietConfig.builder().parser(RowdietConfig.PARSER_PG_EXACT).build();
+        RowdietException e = assertThrows(
+                RowdietException.class,
+                () -> Rowdiet.analyzeSources(
+                        List.of(new SqlSource("V1__x.sql", "CREATE TABLE t (id bigint);")),
+                        pgExact));
+        assertTrue(e.getMessage().contains("no 'pg-exact' backend"));
+        assertTrue(e.getMessage().contains("available: [sqlparser]"));
+        assertTrue(e.getMessage().contains("rowdiet-jvm-pgexact"));
+    }
+
+    @Test
     void missingDirectoryThrows() {
         RowdietException e = assertThrows(
                 RowdietException.class,

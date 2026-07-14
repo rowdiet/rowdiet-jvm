@@ -11,6 +11,7 @@ class RowdietPlugin : Plugin<Project> {
         extension.migrationDirs.convention(project.layout.projectDirectory.dir("src/main/resources/db/migration"))
         extension.failOver.convention(0)
         extension.reportFile.convention(project.layout.buildDirectory.file("reports/rowdiet/rowdiet.json"))
+        extension.parser.convention("sqlparser")
         val rowdietCheck = project.tasks.register("rowdietCheck", RowdietCheckTask::class.java) { task ->
             task.description = "Checks migration DDL for avoidable alignment padding (rowdiet)."
             task.group = LifecycleBasePlugin.VERIFICATION_GROUP
@@ -22,6 +23,7 @@ class RowdietPlugin : Plugin<Project> {
             )
             task.failOver.set(extension.failOver)
             task.assumeTypes.set(extension.assumeTypes)
+            task.parser.set(extension.parser)
             task.rootDirectory.set(project.layout.projectDirectory)
             task.reportFile.set(extension.reportFile)
         }
