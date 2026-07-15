@@ -12,6 +12,7 @@ engine is a library; plugins stay thin (the Gradle adapter jar is 16 KB).
 |---|---|---|
 | `core` | `dev.rowdiet:rowdiet-jvm` | v1 — engine, typed result model, JUnit gate |
 | `gradle-plugin` | `dev.rowdiet.rowdiet` (plugin id) | v1 — `rowdietCheck` wired into `check` |
+| `pgexact` | `dev.rowdiet:rowdiet-jvm-pgexact` | v1 — opt-in exact-grammar backend (libpg_query) |
 | `flyway` | `dev.rowdiet:rowdiet-flyway` | planned — `BEFORE_MIGRATE` Flyway `Callback` |
 | `maven-plugin` | `dev.rowdiet:rowdiet-maven-plugin` | planned — same gate as a mojo |
 
@@ -33,6 +34,26 @@ rowdiet {
 in Flyway version order, prints the table-by-table report when the gate trips, and writes the raw
 analysis JSON (the CLI's `--format json` envelope) to `build/reports/rowdiet/rowdiet.json`. The
 task is cacheable and configuration-cache-safe; without any `*.sql` input it is `NO-SOURCE`.
+
+### pg-exact backend
+
+The default backend is the pure-Rust sqlparser build; a small share of PostgreSQL-specific DDL
+(e.g. `EXCLUDE USING gist` constraints) is skipped and loudly reported. The `pg-exact` backend —
+the real PostgreSQL grammar via libpg_query, compiled into a second wasm module — parses
+everything. Opt in by putting `dev.rowdiet:rowdiet-jvm-pgexact` on the build classpath and
+selecting it:
+
+```kotlin
+rowdiet {
+    parser = "pg-exact"
+}
+```
+
+Cost: PostgreSQL's two bison parser functions exceed the JVM's 64 KB method limit and run in
+Chicory's interpreter (everything else is precompiled; still no ASM, same four Chicory jars).
+Statement parsing is roughly an order of magnitude slower than sqlparser — a 494-file history
+analyzes in ~3 s instead of ~1 s including JVM start, and Gradle's up-to-date checks make the
+steady-state cost zero either way. In tests: `RowdietConfig.builder().parser("pg-exact")`.
 
 ## JUnit guard (no plugin needed)
 
@@ -56,11 +77,16 @@ model (`Analysis` → `TableReport` → columns, order stats, notes) plus the ra
   Chicory jars (~430 KB) — no ASM, no interpreter, no runtime codegen.
 - Each call instantiates a fresh module (~100 ms), so the API is thread-safe and state-free.
 - Differential check against the rowdiet CLI over a private 80-directory / 1,950-file migration
-  corpus: identical per-table signatures (natts, tier, avoidable bytes/row, ignored/incomplete,
-  assumed types), note kinds, and gate decisions in all 486 table reports.
-- Version pins: Chicory **1.7.5**. The precompile step must stay fallback-free; re-verify wasm
-  exception-handling support on every Chicory bump before touching the **pg-exact** module
-  variant (a proven opt-in, not shipped in v1).
+  corpus, per backend: identical per-table signatures (natts, tier, avoidable bytes/row,
+  ignored/incomplete, assumed types), note kinds, and gate decisions — 486 table reports with
+  sqlparser, 505 with pg-exact (the extra 19 are tables sqlparser skips).
+- The pg-exact module carries real wasm exception handling (PostgreSQL's `ereport` error path);
+  the build-time-compiled machine round-trips it correctly (bad SQL becomes a
+  `skipped_statement` note, never a crash). Its precompile step pins the interpreter-fallback
+  count to exactly the two oversized parser functions — any drift fails the build.
+- Version pins: Chicory **1.7.5**. The sqlparser precompile must stay fallback-free; re-verify
+  wasm exception-handling support on every Chicory bump (the newer Redline compiler backend
+  lacks it) before bumping the pg-exact module.
 
 ## Building
 
@@ -68,8 +94,9 @@ The wasm artifact comes from the rowdiet Rust repo (a sibling checkout for now; 
 artifact once rowdiet publishes):
 
 ```sh
-./scripts/fetch-wasm.sh   # builds the sqlparser-only module in ROWDIET_REPO (default ~/projs/rowdiet) and stages it
-./gradlew build           # precompiles the module, runs unit tests and the TestKit functional tests
+./scripts/fetch-wasm.sh          # builds the sqlparser-only module in ROWDIET_REPO (default ~/projs/rowdiet) and stages it
+./scripts/fetch-wasm-pgexact.sh  # same for the pg-exact module; needs a wasi-sdk (WASI_SDK env, C toolchain)
+./gradlew build                  # precompiles both modules, runs unit tests and the TestKit functional tests
 ```
 
 Nothing is published yet; everything is local.
