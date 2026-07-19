@@ -4,14 +4,18 @@ import dev.rowdiet.Align;
 import dev.rowdiet.Analysis;
 import dev.rowdiet.ColumnKind;
 import dev.rowdiet.ColumnReport;
+import dev.rowdiet.GateResult;
+import dev.rowdiet.GateVerdict;
 import dev.rowdiet.Note;
 import dev.rowdiet.NoteKind;
 import dev.rowdiet.OrderStats;
 import dev.rowdiet.Origin;
 import dev.rowdiet.RowdietException;
 import dev.rowdiet.TableReport;
+import dev.rowdiet.TableVerdict;
 import dev.rowdiet.Tier;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -46,9 +50,26 @@ public final class ModelParser {
                 string(root, "parser"),
                 optionalLong(root, "fail_over"),
                 bool(root, "gate_exceeded"),
+                root.get("gate") == null ? null : parseGate(asObject(root.get("gate"), "gate")),
                 tables,
                 notes,
                 rawJson);
+    }
+
+    private static GateResult parseGate(Map<String, Object> gate) {
+        Map<String, TableVerdict> verdicts = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : asObject(gate.get("verdicts"), "gate.verdicts").entrySet()) {
+            Map<String, Object> fields = asObject(entry.getValue(), "gate.verdicts[]");
+            verdicts.put(entry.getKey(), new TableVerdict(
+                    GateVerdict.fromJson(string(fields, "verdict")),
+                    optionalLong(fields, "avoidable"),
+                    optionalLong(fields, "allowed")));
+        }
+        return new GateResult(
+                bool(gate, "exceeded"),
+                verdicts,
+                stringList(gate, "orphaned"),
+                stringList(gate, "expired"));
     }
 
     private static TableReport parseTable(Map<String, Object> table) {
@@ -74,7 +95,8 @@ public final class ModelParser {
                 parseOrderStats(asObject(table.get("suggested"), "table.suggested")),
                 stringList(table, "suggested_order"),
                 longValue(table, "avoidable_bytes_per_row"),
-                stringList(table, "assumed_types"));
+                stringList(table, "assumed_types"),
+                string(table, "layout_signature"));
     }
 
     private static ColumnReport parseColumn(Map<String, Object> column) {

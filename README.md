@@ -35,6 +35,26 @@ in Flyway version order, prints the table-by-table report when the gate trips, a
 analysis JSON (the CLI's `--format json` envelope) to `build/reports/rowdiet/rowdiet.json`. The
 task is cacheable and configuration-cache-safe; without any `*.sql` input it is `NO-SOURCE`.
 
+### Baseline: adopting rowdiet on an existing schema
+
+A mature project usually has tables whose layout is already applied and not worth a rewrite.
+`rowdietBaseline` freezes that debt into a committed `rowdiet-baseline.json` (same format the
+CLI's `--baseline` reads and writes):
+
+```sh
+./gradlew rowdietBaseline                      # record every table currently over the gate
+./gradlew rowdietBaseline --accept=documents   # surgically refresh one entry (one-line diff)
+```
+
+With the file present, `rowdietCheck` gates the delta instead of the world: baselined tables
+pass at their recorded allowance, new tables must meet `failOver`, exceeding an allowance fails
+(`regression`, or `grown since baseline` when columns were appended), and a non-append layout
+change expires the entry — allowances are pinned to each table's layout signature, so accepted
+debt never silently covers a rewritten table. Improvements are reported as ratchet
+opportunities and only ever tightened explicitly; orphaned and expired entries are warned about
+and vanish on the next `rowdietBaseline`. In tests:
+`RowdietConfig.builder().baseline(Baseline.read(path))`.
+
 ### pg-exact backend
 
 The default backend is the pure-Rust sqlparser build; a small share of PostgreSQL-specific DDL

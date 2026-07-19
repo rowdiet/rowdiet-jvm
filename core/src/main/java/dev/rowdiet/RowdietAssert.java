@@ -24,18 +24,24 @@ public final class RowdietAssert {
 
     /**
      * Same gate with options: {@code assumeTypes} teaches unknown types; a {@code failOver} set on
-     * the config replaces the default gate of 0.
+     * the config replaces the default gate of 0; a {@code baseline} freezes accepted debt so only
+     * new tables and regressions fail.
      */
     public static void noAvoidablePadding(RowdietConfig config, Path... migrationDirs) {
-        RowdietConfig effective = config.failOver().isPresent() ? config : config.withFailOver(0L);
+        RowdietConfig effective = effectiveConfig(config);
         Analysis analysis = Rowdiet.analyze(Arrays.asList(migrationDirs), effective);
         if (analysis.gateExceeded()) {
-            long limit = effective.failOver().getAsLong();
-            long tripped = analysis.tables().stream()
-                    .filter(t -> !t.ignored() && t.avoidableBytesPerRow() > limit)
-                    .count();
-            throw new AssertionError("rowdiet: " + tripped + " table(s) above the " + limit
-                    + " B/row avoidable-padding gate\n\n" + TextReport.render(analysis));
+            String summary = analysis.gate()
+                    .map(TextReport::failureParts)
+                    .orElse("avoidable padding above the gate");
+            throw new AssertionError("rowdiet: " + summary + "\n\n" + TextReport.render(analysis));
         }
+    }
+
+    private static RowdietConfig effectiveConfig(RowdietConfig config) {
+        if (config.failOver().isPresent() || config.baseline().isPresent()) {
+            return config;
+        }
+        return config.withFailOver(0L);
     }
 }

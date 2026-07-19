@@ -12,20 +12,32 @@ class RowdietPlugin : Plugin<Project> {
         extension.failOver.convention(0)
         extension.reportFile.convention(project.layout.buildDirectory.file("reports/rowdiet/rowdiet.json"))
         extension.parser.convention("sqlparser")
+        extension.baselineFile.convention(project.layout.projectDirectory.file("rowdiet-baseline.json"))
+        val migrationFilesView = extension.migrationDirs.asFileTree.matching { patterns ->
+            patterns.include("**/*.sql", "**/*.SQL")
+        }
         val rowdietCheck = project.tasks.register("rowdietCheck", RowdietCheckTask::class.java) { task ->
             task.description = "Checks migration DDL for avoidable alignment padding (rowdiet)."
             task.group = LifecycleBasePlugin.VERIFICATION_GROUP
             task.migrationDirs.from(extension.migrationDirs)
-            task.migrationFiles.from(
-                extension.migrationDirs.asFileTree.matching { patterns ->
-                    patterns.include("**/*.sql", "**/*.SQL")
-                }
-            )
+            task.migrationFiles.from(migrationFilesView)
+            task.failOver.set(extension.failOver)
+            task.assumeTypes.set(extension.assumeTypes)
+            task.parser.set(extension.parser)
+            task.baselineFiles.from(extension.baselineFile)
+            task.rootDirectory.set(project.layout.projectDirectory)
+            task.reportFile.set(extension.reportFile)
+        }
+        project.tasks.register("rowdietBaseline", RowdietBaselineTask::class.java) { task ->
+            task.description = "Writes the rowdiet freeze-known-debt baseline (full rewrite, or --accept=<table>)."
+            task.group = LifecycleBasePlugin.VERIFICATION_GROUP
+            task.migrationDirs.from(extension.migrationDirs)
+            task.migrationFiles.from(migrationFilesView)
             task.failOver.set(extension.failOver)
             task.assumeTypes.set(extension.assumeTypes)
             task.parser.set(extension.parser)
             task.rootDirectory.set(project.layout.projectDirectory)
-            task.reportFile.set(extension.reportFile)
+            task.baselineFile.set(extension.baselineFile)
         }
         project.pluginManager.withPlugin("base") {
             project.tasks.named(LifecycleBasePlugin.CHECK_TASK_NAME).configure { check ->

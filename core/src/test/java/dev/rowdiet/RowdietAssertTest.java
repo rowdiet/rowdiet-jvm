@@ -19,7 +19,7 @@ class RowdietAssertTest {
         AssertionError error = assertThrows(
                 AssertionError.class,
                 () -> RowdietAssert.noAvoidablePadding(FIXTURES.resolve("wasteful")));
-        assertTrue(error.getMessage().contains("1 table(s) above the 0 B/row avoidable-padding gate"));
+        assertTrue(error.getMessage().contains("rowdiet: 1 table(s) over the fail-over gate"));
         assertTrue(error.getMessage().contains("wasteful_layout"));
         assertTrue(error.getMessage().contains("8 B/row avoidable"));
         assertTrue(error.getMessage().contains("order    : id, created_at, enabled, priority"));

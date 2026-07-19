@@ -96,7 +96,7 @@ class RowdietAnalyzeTest {
         assertFalse(table.current().footprint().isPresent());
         String report = TextReport.render(analysis);
         assertTrue(report.contains("⚠ assumed varlena/int-aligned"));
-        assertTrue(report.contains("FAIL: 1 table(s) above the fail-over 0 B/row gate"));
+        assertTrue(report.contains("FAIL: 1 table(s) over the fail-over gate"));
     }
 
     @Test

@@ -1,13 +1,10 @@
 package dev.rowdiet.gradle
 
+import dev.rowdiet.Baseline
+import dev.rowdiet.GateVerdict
 import dev.rowdiet.Rowdiet
 import dev.rowdiet.RowdietConfig
-import dev.rowdiet.SqlSource
 import dev.rowdiet.TextReport
-import java.io.File
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.Path
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -52,6 +49,11 @@ abstract class RowdietCheckTask : DefaultTask() {
     @get:Input
     abstract val parser: Property<String>
 
+    /** The baseline file when one exists — missing files are simply not a baseline. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val baselineFiles: ConfigurableFileCollection
+
     /** Base for report-relative source names; not an input because names are location-independent. */
     @get:Internal
     abstract val rootDirectory: DirectoryProperty
@@ -61,40 +63,59 @@ abstract class RowdietCheckTask : DefaultTask() {
 
     @TaskAction
     fun check() {
-        val root = rootDirectory.get().asFile.toPath()
-        val sources = migrationDirs.files
-            .filter(File::isDirectory)
-            .flatMap { dir -> Rowdiet.collectSqlFiles(dir.toPath()).map { file -> readSource(root, file) } }
+        val sources = MigrationSources.read(rootDirectory.get().asFile.toPath(), migrationDirs.files)
         val gate = failOver.get()
-        val config = RowdietConfig.builder()
+        val baseline = baselineFiles.files.firstOrNull { it.isFile }?.let { Baseline.read(it.toPath()) }
+        val builder = RowdietConfig.builder()
             .failOver(gate.toLong())
             .assumeTypes(assumeTypes.get())
             .parser(parser.get())
-            .build()
-        val analysis = Rowdiet.analyzeSources(sources, config)
+        if (baseline != null) {
+            builder.baseline(baseline)
+        }
+        val analysis = Rowdiet.analyzeSources(sources, builder.build())
         val report = reportFile.get().asFile
         report.parentFile.mkdirs()
         report.writeText(analysis.rawJson())
+        analysis.gate().ifPresent { outcome ->
+            if (outcome.orphaned().isNotEmpty()) {
+                logger.warn(
+                    "rowdiet: baseline entries without a matching table (renamed or dropped): {} — " +
+                        "regenerate via rowdietBaseline",
+                    outcome.orphaned().joinToString(", "),
+                )
+            }
+            if (outcome.expired().isNotEmpty()) {
+                logger.warn(
+                    "rowdiet: expired baseline entries (layout changed, table within the gate): {} — " +
+                        "regenerate via rowdietBaseline",
+                    outcome.expired().joinToString(", "),
+                )
+            }
+            val ratchets = outcome.count(GateVerdict.RATCHET_OPPORTUNITY)
+            if (ratchets > 0) {
+                logger.lifecycle(
+                    "rowdiet: {} table(s) now beat their baselined allowance — " +
+                        "tighten via rowdietBaseline --accept=<table>",
+                    ratchets,
+                )
+            }
+        }
         if (analysis.gateExceeded()) {
             logger.error(TextReport.render(analysis))
-            val tripped = analysis.tables().count { !it.ignored() && it.avoidableBytesPerRow() > gate }
-            throw VerificationException(
-                "rowdiet: $tripped table(s) above the failOver $gate B/row gate — full report: $report"
-            )
+            val summary = analysis.gate()
+                .map(TextReport::failureParts)
+                .orElse("avoidable padding above the $gate B/row gate")
+            throw VerificationException("rowdiet: $summary — full report: $report")
         }
         logger.info(TextReport.render(analysis))
         val wasteful = analysis.tables().count { !it.ignored() && it.avoidableBytesPerRow() > 0 }
         logger.lifecycle(
-            "rowdiet: {} table(s) analyzed, {} with avoidable waste (gate {} B/row)",
+            "rowdiet: {} table(s) analyzed, {} with avoidable waste (gate {} B/row{})",
             analysis.tables().size,
             wasteful,
             gate,
+            if (baseline == null) "" else ", ${baseline.tables().size} baselined",
         )
-    }
-
-    private fun readSource(root: Path, file: Path): SqlSource {
-        val name = if (file.startsWith(root)) root.relativize(file) else file
-        val sql = String(Files.readAllBytes(file), StandardCharsets.UTF_8)
-        return SqlSource(name.toString().replace(file.fileSystem.separator, "/"), sql)
     }
 }

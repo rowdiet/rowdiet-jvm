@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -22,15 +23,17 @@ public final class RowdietConfig {
     private final Long failOver;
     private final Map<String, String> assumeTypes;
     private final String parser;
+    private final Baseline baseline;
 
-    private RowdietConfig(Long failOver, Map<String, String> assumeTypes, String parser) {
+    private RowdietConfig(Long failOver, Map<String, String> assumeTypes, String parser, Baseline baseline) {
         this.failOver = failOver;
         this.assumeTypes = assumeTypes;
         this.parser = parser;
+        this.baseline = baseline;
     }
 
     public static RowdietConfig defaults() {
-        return new RowdietConfig(null, Collections.emptyMap(), PARSER_SQLPARSER);
+        return new RowdietConfig(null, Collections.emptyMap(), PARSER_SQLPARSER, null);
     }
 
     public static Builder builder() {
@@ -49,14 +52,20 @@ public final class RowdietConfig {
         return parser;
     }
 
+    /** Baseline of accepted debt, if any; gate evaluation against it happens inside the module. */
+    public Optional<Baseline> baseline() {
+        return Optional.ofNullable(baseline);
+    }
+
     public RowdietConfig withFailOver(long limit) {
-        return new RowdietConfig(limit, assumeTypes, parser);
+        return new RowdietConfig(limit, assumeTypes, parser, baseline);
     }
 
     public static final class Builder {
         private Long failOver;
         private final Map<String, String> assumeTypes = new LinkedHashMap<>();
         private String parser = PARSER_SQLPARSER;
+        private Baseline baseline;
 
         private Builder() {
         }
@@ -81,8 +90,17 @@ public final class RowdietConfig {
             return this;
         }
 
+        public Builder baseline(Baseline acceptedDebt) {
+            this.baseline = Objects.requireNonNull(acceptedDebt, "acceptedDebt");
+            return this;
+        }
+
         public RowdietConfig build() {
-            return new RowdietConfig(failOver, Collections.unmodifiableMap(new LinkedHashMap<>(assumeTypes)), parser);
+            return new RowdietConfig(
+                    failOver,
+                    Collections.unmodifiableMap(new LinkedHashMap<>(assumeTypes)),
+                    parser,
+                    baseline);
         }
     }
 }

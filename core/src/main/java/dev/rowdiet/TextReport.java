@@ -1,14 +1,22 @@
 package dev.rowdiet;
 
-/** Human-readable report, mirroring the CLI's default text output. */
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Human-readable report, mirroring the CLI's default text output (baseline hints are worded
+ * tool-neutrally — the CLI says {@code --accept}, adapters name their own acceptance affordance).
+ */
 public final class TextReport {
     private TextReport() {
     }
 
     public static String render(Analysis analysis) {
         StringBuilder out = new StringBuilder();
+        Map<String, TableVerdict> verdicts = analysis.gate().map(GateResult::verdicts).orElse(Map.of());
         for (TableReport table : analysis.tables()) {
-            renderTable(out, table);
+            renderTable(out, table, verdicts.get(table.name()));
         }
         if (!analysis.notes().isEmpty()) {
             out.append("notes:\n");
@@ -25,19 +33,52 @@ public final class TextReport {
                 .count();
         out.append(analysis.tables().size()).append(" table(s) analyzed — ").append(wasteful)
                 .append(" with avoidable waste, ").append(skipped).append(" statement(s) skipped\n");
-        analysis.failOver().ifPresent(limit -> {
-            long tripped = analysis.tables().stream()
-                    .filter(t -> !t.ignored() && t.avoidableBytesPerRow() > limit)
-                    .count();
-            if (tripped > 0) {
-                out.append("FAIL: ").append(tripped).append(" table(s) above the fail-over ").append(limit)
-                        .append(" B/row gate\n");
-            }
-        });
+        analysis.gate().ifPresent(gate -> renderGateSummary(out, gate));
         return out.toString();
     }
 
-    private static void renderTable(StringBuilder out, TableReport t) {
+    /** The FAIL line's verdict breakdown, also used by {@link RowdietAssert} and adapters. */
+    public static String failureParts(GateResult gate) {
+        List<String> parts = new ArrayList<>();
+        long newViolations = gate.count(GateVerdict.NEW_VIOLATION);
+        long regressions = gate.count(GateVerdict.REGRESSION);
+        long grown = gate.count(GateVerdict.GROWN_SINCE_BASELINE);
+        long modified = gate.count(GateVerdict.MODIFIED_SINCE_BASELINE);
+        if (newViolations > 0) {
+            parts.add(newViolations + " table(s) over the fail-over gate");
+        }
+        if (regressions > 0) {
+            parts.add(regressions + " regression(s) vs baseline");
+        }
+        if (grown > 0) {
+            parts.add(grown + " grown since baseline");
+        }
+        if (modified > 0) {
+            parts.add(modified + " modified since baseline");
+        }
+        return String.join(", ", parts);
+    }
+
+    private static void renderGateSummary(StringBuilder out, GateResult gate) {
+        if (gate.exceeded()) {
+            out.append("FAIL: ").append(failureParts(gate)).append('\n');
+        }
+        long ratchets = gate.count(GateVerdict.RATCHET_OPPORTUNITY);
+        if (ratchets > 0) {
+            out.append("baseline: ").append(ratchets)
+                    .append(" table(s) now beat their allowance — tighten by accepting or re-baselining\n");
+        }
+        if (!gate.orphaned().isEmpty()) {
+            out.append("baseline: orphaned entries (no matching table): ")
+                    .append(String.join(", ", gate.orphaned())).append('\n');
+        }
+        if (!gate.expired().isEmpty()) {
+            out.append("baseline: expired entries (layout changed, table within fail-over): ")
+                    .append(String.join(", ", gate.expired())).append('\n');
+        }
+    }
+
+    private static void renderTable(StringBuilder out, TableReport t, TableVerdict verdict) {
         if (t.ignored()) {
             out.append("∅ ").append(t.name()).append(" (").append(t.origin())
                     .append(") — ignored (rowdiet:ignore)\n");
@@ -47,12 +88,14 @@ public final class TextReport {
             out.append("◌ ").append(t.name()).append(" (").append(t.origin())
                     .append(") — no modeled columns — not analyzable\n");
             renderFlags(out, t);
+            renderVerdict(out, t, verdict);
             return;
         }
         if (t.avoidableBytesPerRow() == 0) {
             out.append("✓ ").append(t.name()).append(" (").append(t.origin()).append(") — ")
                     .append(zeroAvoidableDetail(t)).append(" [").append(tierLabel(t.tier())).append("]\n");
             renderFlags(out, t);
+            renderVerdict(out, t, verdict);
             return;
         }
         out.append("■ ").append(t.name()).append(" (").append(t.origin()).append(") — ").append(t.natts())
@@ -62,6 +105,37 @@ public final class TextReport {
                 .append(t.avoidableBytesPerRow()).append(" B/row avoidable\n");
         out.append("  order    : ").append(String.join(", ", t.suggestedOrder())).append('\n');
         renderFlags(out, t);
+        renderVerdict(out, t, verdict);
+    }
+
+    private static void renderVerdict(StringBuilder out, TableReport t, TableVerdict verdict) {
+        if (verdict == null) {
+            return;
+        }
+        switch (verdict.verdict()) {
+            case REGRESSION:
+                out.append("  ✗ regression: ").append(verdict.avoidable().getAsLong())
+                        .append(" B/row exceeds the baselined allowance of ")
+                        .append(verdict.allowed().getAsLong()).append('\n');
+                return;
+            case GROWN_SINCE_BASELINE:
+                out.append("  ✗ grown since baseline: appended columns push waste past the allowance of ")
+                        .append(verdict.allowed().getAsLong())
+                        .append(" — reorder them in the appending migration, or accept ")
+                        .append(t.name()).append('\n');
+                return;
+            case MODIFIED_SINCE_BASELINE:
+                out.append("  ✗ modified since baseline: the allowance expired — meet fail-over or re-accept ")
+                        .append(t.name()).append('\n');
+                return;
+            case RATCHET_OPPORTUNITY:
+                out.append("  ↓ ratchet: allowance ").append(verdict.allowed().getAsLong())
+                        .append(" can tighten to ").append(verdict.avoidable().getAsLong())
+                        .append(" — accept ").append(t.name()).append('\n');
+                return;
+            case PASS:
+            case NEW_VIOLATION:
+        }
     }
 
     private static String zeroAvoidableDetail(TableReport t) {

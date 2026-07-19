@@ -18,11 +18,12 @@ public final class TableReport {
     private final List<String> suggestedOrder;
     private final long avoidableBytesPerRow;
     private final List<String> assumedTypes;
+    private final String layoutSignature;
 
     public TableReport(String name, Origin origin, List<Origin> alteredIn, boolean ignored, boolean incomplete,
                        Tier tier, int natts, boolean anyNullable, List<ColumnReport> columns, OrderStats current,
                        OrderStats suggested, List<String> suggestedOrder, long avoidableBytesPerRow,
-                       List<String> assumedTypes) {
+                       List<String> assumedTypes, String layoutSignature) {
         this.name = name;
         this.origin = origin;
         this.alteredIn = List.copyOf(alteredIn);
@@ -37,6 +38,7 @@ public final class TableReport {
         this.suggestedOrder = List.copyOf(suggestedOrder);
         this.avoidableBytesPerRow = avoidableBytesPerRow;
         this.assumedTypes = List.copyOf(assumedTypes);
+        this.layoutSignature = layoutSignature;
     }
 
     public String name() {
@@ -95,5 +97,14 @@ public final class TableReport {
 
     public List<String> assumedTypes() {
         return assumedTypes;
+    }
+
+    /**
+     * Canonical string over the ordered resolved column kinds ({@code f{len}{align}} fixed,
+     * {@code v{align}} varlena, {@code p} suffix when proven short; comma-joined). Baseline
+     * allowances are pinned to it.
+     */
+    public String layoutSignature() {
+        return layoutSignature;
     }
 }

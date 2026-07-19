@@ -82,7 +82,7 @@ class RowdietPluginFunctionalTest {
         assertTrue(result.output.contains("■ wasteful_layout (src/main/resources/db/migration/V1__init.sql:1)"))
         assertTrue(result.output.contains("8 B/row avoidable"))
         assertTrue(result.output.contains("order    : id, created_at, enabled, priority"))
-        assertTrue(result.output.contains("rowdiet: 1 table(s) above the failOver 0 B/row gate"))
+        assertTrue(result.output.contains("rowdiet: 1 table(s) over the fail-over gate"))
     }
 
     @Test
@@ -93,7 +93,7 @@ class RowdietPluginFunctionalTest {
         assertEquals(TaskOutcome.SUCCESS, passing.task(":rowdietCheck")?.outcome)
         writeProject("rowdiet { failOver = 7 }")
         val failing = runner("rowdietCheck").buildAndFail()
-        assertTrue(failing.output.contains("rowdiet: 1 table(s) above the failOver 7 B/row gate"))
+        assertTrue(failing.output.contains("rowdiet: 1 table(s) over the fail-over gate"))
     }
 
     @Test
@@ -140,6 +140,63 @@ class RowdietPluginFunctionalTest {
         val report = File(projectDir, "build/reports/rowdiet/rowdiet.json").readText()
         assertTrue(report.contains("\"parser\":\"pg-exact\""))
         assertTrue(report.contains("\"booking\""))
+    }
+
+    @Test
+    fun `baseline freezes existing debt and gates only new violations`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        runner("rowdietCheck").buildAndFail()
+        val generate = runner("rowdietBaseline").build()
+        assertEquals(TaskOutcome.SUCCESS, generate.task(":rowdietBaseline")?.outcome)
+        val baseline = File(projectDir, "rowdiet-baseline.json")
+        assertTrue(baseline.readText().contains("\"wasteful_layout\""))
+        assertTrue(baseline.readText().contains("\"layout\": \"f1c,f8d,f1c,f8d\""))
+        val frozen = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, frozen.task(":rowdietCheck")?.outcome)
+        assertTrue(frozen.output.contains("1 baselined"))
+        write(
+            "src/main/resources/db/migration/V2__more.sql",
+            "CREATE TABLE fresh_offender (flag boolean, id bigint NOT NULL,"
+                + " extra boolean, created_at timestamptz);\n",
+        )
+        val regressed = runner("rowdietCheck").buildAndFail()
+        assertTrue(regressed.output.contains("rowdiet: 1 table(s) over the fail-over gate"))
+        assertTrue(regressed.output.contains("fresh_offender"))
+    }
+
+    @Test
+    fun `grown tables are gated and accepted surgically`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        runner("rowdietBaseline").build()
+        write(
+            "src/main/resources/db/migration/V2__grow.sql",
+            "ALTER TABLE wasteful_layout ADD COLUMN flag boolean;\n"
+                + "ALTER TABLE wasteful_layout ADD COLUMN big bigint;\n",
+        )
+        val grown = runner("rowdietCheck").buildAndFail()
+        assertTrue(grown.output.contains("grown since baseline"))
+        val accept = runner("rowdietBaseline", "--accept=wasteful_layout").build()
+        assertEquals(TaskOutcome.SUCCESS, accept.task(":rowdietBaseline")?.outcome)
+        assertTrue(File(projectDir, "rowdiet-baseline.json").readText()
+            .contains("\"layout\": \"f1c,f8d,f1c,f8d,f1c,f8d\""))
+        val accepted = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, accepted.task(":rowdietCheck")?.outcome)
+    }
+
+    @Test
+    fun `orphaned baseline entries are surfaced`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
+        write(
+            "rowdiet-baseline.json",
+            "{\n  \"rowdiet\": \"test\",\n  \"fail_over\": 0,\n  \"tables\": {\n"
+                + "    \"ghost\": {\n      \"bytes\": 4,\n      \"layout\": \"f8d\"\n    }\n  }\n}\n",
+        )
+        val result = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
+        assertTrue(result.output.contains("baseline entries without a matching table (renamed or dropped): ghost"))
     }
 
     @Test

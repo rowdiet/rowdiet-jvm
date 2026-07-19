@@ -38,11 +38,15 @@ public final class InputJson {
             sb.append(']');
         }
         config.failOver().ifPresent(limit -> sb.append(",\"fail_over\":").append(limit));
+        config.baseline().ifPresent(baseline -> {
+            sb.append(",\"baseline\":");
+            baseline.appendCompactTo(sb);
+        });
         sb.append('}');
         return sb.toString();
     }
 
-    static void appendString(StringBuilder sb, String value) {
+    public static void appendString(StringBuilder sb, String value) {
         sb.append('"');
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);

@@ -37,4 +37,10 @@ abstract class RowdietExtension {
      * classpath).
      */
     abstract val parser: Property<String>
+
+    /**
+     * The committed freeze-known-debt file. Convention: `rowdiet-baseline.json` in the project
+     * directory — picked up by `rowdietCheck` when it exists, written by `rowdietBaseline`.
+     */
+    abstract val baselineFile: RegularFileProperty
 }
