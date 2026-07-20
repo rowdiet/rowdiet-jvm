@@ -61,6 +61,13 @@ class RowdietPluginFunctionalTest {
         .withPluginClasspath()
         .withArguments(*args)
 
+    private fun runnerAt(dir: File, environment: Map<String, String>, vararg args: String): GradleRunner =
+        GradleRunner.create()
+            .withProjectDir(dir)
+            .withPluginClasspath()
+            .withEnvironment(System.getenv() + environment)
+            .withArguments(*args)
+
     @Test
     fun `passes on optimal migrations and writes the report`() {
         writeProject("")
@@ -204,6 +211,54 @@ class RowdietPluginFunctionalTest {
         writeProject("")
         val result = runner("rowdietCheck").build()
         assertEquals(TaskOutcome.NO_SOURCE, result.task(":rowdietCheck")?.outcome)
+    }
+
+    @Test
+    fun `emits workflow commands and a step summary under github actions`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        val summary = File(projectDir, "step-summary.md")
+        val environment = mapOf(
+            "GITHUB_ACTIONS" to "true",
+            "GITHUB_WORKSPACE" to projectDir.absolutePath,
+            "GITHUB_STEP_SUMMARY" to summary.absolutePath,
+        )
+        val result = runnerAt(projectDir, environment, "rowdietCheck").buildAndFail()
+        assertTrue(result.output.contains(
+            "::error file=src/main/resources/db/migration/V1__init.sql,line=1,title=rowdiet::"
+                + "table wasteful_layout: 8 B/row avoidable"))
+        val markdown = summary.readText()
+        assertTrue(markdown.startsWith("### rowdiet"))
+        assertTrue(markdown.contains("| `wasteful_layout` | new violation | 8 | — |"))
+    }
+
+    @Test
+    fun `github paths are repo-root-relative in monorepo layouts`() {
+        val moduleDir = File(projectDir, "services/app")
+        write("services/app/settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+        write(
+            "services/app/build.gradle.kts",
+            "plugins {\n    base\n    id(\"dev.rowdiet.rowdiet\")\n}\n",
+        )
+        write("services/app/src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        val environment = mapOf(
+            "GITHUB_ACTIONS" to "true",
+            "GITHUB_WORKSPACE" to projectDir.absolutePath,
+        )
+        val result = runnerAt(moduleDir, environment, "rowdietCheck").buildAndFail()
+        assertTrue(result.output.contains(
+            "::error file=services/app/src/main/resources/db/migration/V1__init.sql,line=1,"))
+    }
+
+    @Test
+    fun `github output stays quiet when off or outside actions`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        val outsideActions = runnerAt(projectDir, mapOf("GITHUB_ACTIONS" to "false"), "rowdietCheck").buildAndFail()
+        assertTrue(!outsideActions.output.contains("::error"))
+        writeProject("rowdiet { githubOutput = \"off\" }")
+        val disabled = runnerAt(projectDir, mapOf("GITHUB_ACTIONS" to "true"), "rowdietCheck").buildAndFail()
+        assertTrue(!disabled.output.contains("::error"))
     }
 
     @Test

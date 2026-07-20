@@ -43,4 +43,11 @@ abstract class RowdietExtension {
      * directory — picked up by `rowdietCheck` when it exists, written by `rowdietBaseline`.
      */
     abstract val baselineFile: RegularFileProperty
+
+    /**
+     * GitHub Actions output: `auto` (convention — emit workflow-command annotations and a job
+     * summary when `GITHUB_ACTIONS=true`), `on`, or `off`. Annotations are budgeted to the
+     * runner's 10-per-severity-per-step cap; the job summary always carries the full report.
+     */
+    abstract val githubOutput: Property<String>
 }

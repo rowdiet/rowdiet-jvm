@@ -13,6 +13,7 @@ class RowdietPlugin : Plugin<Project> {
         extension.reportFile.convention(project.layout.buildDirectory.file("reports/rowdiet/rowdiet.json"))
         extension.parser.convention("sqlparser")
         extension.baselineFile.convention(project.layout.projectDirectory.file("rowdiet-baseline.json"))
+        extension.githubOutput.convention("auto")
         val migrationFilesView = extension.migrationDirs.asFileTree.matching { patterns ->
             patterns.include("**/*.sql", "**/*.SQL")
         }
@@ -25,6 +26,7 @@ class RowdietPlugin : Plugin<Project> {
             task.assumeTypes.set(extension.assumeTypes)
             task.parser.set(extension.parser)
             task.baselineFiles.from(extension.baselineFile)
+            task.githubOutput.set(extension.githubOutput)
             task.rootDirectory.set(project.layout.projectDirectory)
             task.reportFile.set(extension.reportFile)
         }

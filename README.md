@@ -55,6 +55,17 @@ opportunities and only ever tightened explicitly; orphaned and expired entries a
 and vanish on the next `rowdietBaseline`. In tests:
 `RowdietConfig.builder().baseline(Baseline.read(path))`.
 
+### GitHub Actions
+
+Zero configuration: when `rowdietCheck` runs under GitHub Actions it emits workflow-command
+annotations — failing verdicts as `::error` on the migration file and line, accepted debt and
+skipped statements as `::warning`, other notes as `::notice` — and appends the full verdict
+table to the job summary. Paths are made repo-root-relative against `GITHUB_WORKSPACE`, so
+annotations land on PR diffs in monorepo layouts too. Annotations are budgeted to the runner's
+cap of 10 per severity per step (beyond it the runner drops them silently); the job summary
+always carries the complete report. No token and no `permissions:` block — this works in fork
+PRs. Control it via `rowdiet { githubOutput = "auto" | "on" | "off" }` (convention `auto`).
+
 ### pg-exact backend
 
 The default backend is the pure-Rust sqlparser build; a small share of PostgreSQL-specific DDL

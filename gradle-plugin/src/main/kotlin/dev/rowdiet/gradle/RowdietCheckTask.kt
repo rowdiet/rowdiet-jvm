@@ -1,11 +1,18 @@
 package dev.rowdiet.gradle
 
+import dev.rowdiet.Analysis
 import dev.rowdiet.Baseline
 import dev.rowdiet.GateVerdict
+import dev.rowdiet.GithubReport
 import dev.rowdiet.Rowdiet
 import dev.rowdiet.RowdietConfig
 import dev.rowdiet.TextReport
+import java.io.File
+import java.nio.file.Path
+import javax.inject.Inject
 import org.gradle.api.DefaultTask
+import org.gradle.api.InvalidUserDataException
+import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -58,8 +65,16 @@ abstract class RowdietCheckTask : DefaultTask() {
     @get:Internal
     abstract val rootDirectory: DirectoryProperty
 
+    /** `auto` (annotate when `GITHUB_ACTIONS=true`), `on`, or `off`. */
+    @get:Input
+    abstract val githubOutput: Property<String>
+
     @get:OutputFile
     abstract val reportFile: RegularFileProperty
+
+    /** Injected so environment reads happen per execution — daemon env can be stale otherwise. */
+    @get:Inject
+    protected abstract val providerFactory: ProviderFactory
 
     @TaskAction
     fun check() {
@@ -77,6 +92,7 @@ abstract class RowdietCheckTask : DefaultTask() {
         val report = reportFile.get().asFile
         report.parentFile.mkdirs()
         report.writeText(analysis.rawJson())
+        emitGithubOutputIfActive(analysis, report)
         analysis.gate().ifPresent { outcome ->
             if (outcome.orphaned().isNotEmpty()) {
                 logger.warn(
@@ -117,5 +133,51 @@ abstract class RowdietCheckTask : DefaultTask() {
             gate,
             if (baseline == null) "" else ", ${baseline.tables().size} baselined",
         )
+    }
+
+    private fun emitGithubOutputIfActive(analysis: Analysis, report: File) {
+        val active = when (val mode = githubOutput.get()) {
+            "on" -> true
+            "off" -> false
+            "auto" -> providerFactory.environmentVariable("GITHUB_ACTIONS").orNull == "true"
+            else -> throw InvalidUserDataException("rowdiet.githubOutput must be auto, on, or off (was '$mode')")
+        }
+        if (!active) {
+            return
+        }
+        val output = GithubReport.render(analysis, workspacePrefix(), MAX_ANNOTATIONS_PER_SEVERITY)
+        output.commands().forEach { logger.quiet(it) }
+        if (output.dropped() > 0) {
+            logger.quiet(
+                "rowdiet: {} annotation(s) beyond the runner's per-step budget — " +
+                    "full findings in the job summary and {}",
+                output.dropped(),
+                report,
+            )
+        }
+        providerFactory.environmentVariable("GITHUB_STEP_SUMMARY").orNull?.let { summaryPath ->
+            File(summaryPath).appendText(output.summaryMarkdown(), Charsets.UTF_8)
+        }
+    }
+
+    private fun workspacePrefix(): String {
+        val workspace = providerFactory.environmentVariable("GITHUB_WORKSPACE").orNull ?: return ""
+        val projectRoot = canonical(rootDirectory.get().asFile.toPath())
+        val workspaceRoot = canonical(Path.of(workspace))
+        if (projectRoot == workspaceRoot || !projectRoot.startsWith(workspaceRoot)) {
+            return ""
+        }
+        val relative = workspaceRoot.relativize(projectRoot).toString()
+        return relative.replace(projectRoot.fileSystem.separator, "/") + "/"
+    }
+
+    private fun canonical(path: Path): Path = try {
+        path.toRealPath()
+    } catch (notResolvable: java.io.IOException) {
+        path.toAbsolutePath().normalize()
+    }
+
+    private companion object {
+        const val MAX_ANNOTATIONS_PER_SEVERITY = 10
     }
 }
