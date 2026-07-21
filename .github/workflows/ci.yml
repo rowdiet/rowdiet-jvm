@@ -1,0 +1,96 @@
+# rowdiet-jvm CI — stages both wasm modules from a pinned rowdiet checkout, then runs the full
+# Gradle build (Chicory precompiles, unit tests, TestKit functional tests).
+#
+# Design constraints (2026-07-24):
+# - rowdiet/rowdiet is PRIVATE until the public flip: the cross-repo checkout needs
+#   secrets.ROWDIET_CHECKOUT_TOKEN until then, so triggers are workflow_dispatch-only for now.
+#   PUBLIC-FLIP CHECKLIST: uncomment the push/pull_request triggers below — the checkout then
+#   works with the default token and the secret becomes unnecessary.
+# - The org pools private minutes until the flip: one ubuntu job (1x metering), hard timeout,
+#   aggressive caching (cargo/target keyed by the rowdiet ref, wasi-sdk by version, Gradle via
+#   setup-gradle), and concurrency-cancel for superseded runs.
+# - Staged .wasm binaries stay out of git everywhere: CI builds them from source at the ref
+#   pinned in scripts/rowdiet.ref, through the same fetch scripts developers run locally. Once
+#   rowdiet publishes release artifacts, the fetch scripts gain a download mode and every Rust
+#   toolchain step here disappears.
+name: ci
+
+on:
+  workflow_dispatch:
+  # PUBLIC-FLIP: enable these.
+  # push:
+  #   branches: [main]
+  # pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  WASI_SDK_VERSION: "33.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the pinned rowdiet ref
+        id: rowdiet
+        run: echo "ref=$(grep -v '^#' scripts/rowdiet.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Check out rowdiet (wasm source) at the pinned ref
+        uses: actions/checkout@v7
+        with:
+          repository: rowdiet/rowdiet
+          ref: ${{ steps.rowdiet.outputs.ref }}
+          path: .rowdiet-src
+          token: ${{ secrets.ROWDIET_CHECKOUT_TOKEN || github.token }}
+
+      - name: Cache cargo and the rowdiet target dir
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .rowdiet-src/target
+          key: rowdiet-wasm-${{ runner.os }}-${{ steps.rowdiet.outputs.ref }}
+          restore-keys: rowdiet-wasm-${{ runner.os }}-
+
+      - name: Cache wasi-sdk
+        id: wasi-sdk
+        uses: actions/cache@v6
+        with:
+          path: ~/wasi-sdk
+          key: wasi-sdk-${{ env.WASI_SDK_VERSION }}-x86_64-linux
+
+      - name: Install wasi-sdk
+        if: steps.wasi-sdk.outputs.cache-hit != 'true'
+        run: |
+          major="${WASI_SDK_VERSION%%.*}"
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${major}/wasi-sdk-${WASI_SDK_VERSION}-x86_64-linux.tar.gz" | tar -xz -C "$HOME"
+          mv "$HOME/wasi-sdk-${WASI_SDK_VERSION}-x86_64-linux" "$HOME/wasi-sdk"
+
+      - name: Stage the wasm modules (sqlparser + pg-exact)
+        env:
+          ROWDIET_REPO: ${{ github.workspace }}/.rowdiet-src
+        run: |
+          rustup target add wasm32-wasip1
+          ./scripts/fetch-wasm.sh
+          WASI_SDK="$HOME/wasi-sdk" ./scripts/fetch-wasm-pgexact.sh
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Build and test
+        run: ./gradlew build
