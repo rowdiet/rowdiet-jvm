@@ -40,6 +40,8 @@ class RowdietAnalyzeTest {
         assertTrue(analysis.gateExceeded());
         TableReport table = analysis.tables().get(0);
         assertEquals("wasteful_layout", table.name());
+        assertEquals("wasteful_layout", table.display());
+        assertEquals(0, table.droppedColumns());
         assertEquals("V1__init.sql", table.origin().source());
         assertEquals(1, table.origin().line());
         assertEquals(4, table.natts());
@@ -110,6 +112,41 @@ class RowdietAnalyzeTest {
         assertTrue(withoutAssume.gateExceeded());
         assertEquals(Tier.ESTIMATE, withoutAssume.tables().get(0).tier());
         assertEquals(4, withoutAssume.tables().get(0).avoidableBytesPerRow());
+    }
+
+    @Test
+    void tableNamesAreFoldKeysWithDisplayPreserved() {
+        Analysis analysis = Rowdiet.analyzeSources(
+                List.of(new SqlSource(
+                        "V1__init.sql",
+                        "CREATE TABLE MyCamel (enabled boolean, id bigint NOT NULL);"
+                                + " CREATE TABLE \"Quoted\" (enabled boolean, id bigint NOT NULL);")),
+                gated());
+        TableReport camel = analysis.tables().get(0);
+        assertEquals("mycamel", camel.name());
+        assertEquals("MyCamel", camel.display());
+        TableReport quoted = analysis.tables().get(1);
+        assertEquals("Quoted", quoted.name());
+        assertEquals("\"Quoted\"", quoted.display());
+    }
+
+    @Test
+    void degradedAnalysisWarnsByDefaultAndGatesWhenStrict() {
+        List<SqlSource> sources = List.of(
+                new SqlSource("V1__bad.sql", "CREATE TABLE broken (id bigint,;"),
+                new SqlSource("V2__ok.sql", "CREATE TABLE fine (id bigint NOT NULL);"));
+        Analysis lenient = Rowdiet.analyzeSources(sources, gated());
+        assertFalse(lenient.gateExceeded());
+        GateResult gate = lenient.gate().orElseThrow();
+        assertTrue(gate.degraded());
+        assertEquals(1, gate.skippedStatements());
+        assertEquals(0, gate.incompleteTables());
+        assertTrue(TextReport.render(lenient)
+                .contains("degraded: 1 statement(s) skipped, 0 table(s) incomplete"));
+        Analysis strict = Rowdiet.analyzeSources(
+                sources, RowdietConfig.builder().failOver(0).failOnDegraded(true).build());
+        assertTrue(strict.gateExceeded());
+        assertTrue(TextReport.render(strict).contains("FAIL: degraded analysis (failOnDegraded)"));
     }
 
     @Test

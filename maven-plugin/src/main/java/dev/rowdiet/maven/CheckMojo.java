@@ -26,6 +26,7 @@ import org.apache.maven.plugin.MojoFailureException;
 public final class CheckMojo extends AbstractRowdietMojo {
     private File reportFile;
     private boolean skip;
+    private boolean failOnDegraded;
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
@@ -36,7 +37,7 @@ public final class CheckMojo extends AbstractRowdietMojo {
         Baseline baseline = baselineFile != null && baselineFile.isFile()
                 ? Baseline.read(baselineFile.toPath())
                 : null;
-        RowdietConfig.Builder builder = configBuilder();
+        RowdietConfig.Builder builder = configBuilder().failOnDegraded(failOnDegraded);
         if (baseline != null) {
             builder.baseline(baseline);
         }

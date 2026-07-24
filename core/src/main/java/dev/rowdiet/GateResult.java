@@ -15,13 +15,17 @@ public final class GateResult {
     private final Map<String, TableVerdict> verdicts;
     private final List<String> orphaned;
     private final List<String> expired;
+    private final long skippedStatements;
+    private final long incompleteTables;
 
     public GateResult(boolean exceeded, Map<String, TableVerdict> verdicts, List<String> orphaned,
-                      List<String> expired) {
+                      List<String> expired, long skippedStatements, long incompleteTables) {
         this.exceeded = exceeded;
         this.verdicts = Collections.unmodifiableMap(new LinkedHashMap<>(verdicts));
         this.orphaned = List.copyOf(orphaned);
         this.expired = List.copyOf(expired);
+        this.skippedStatements = skippedStatements;
+        this.incompleteTables = incompleteTables;
     }
 
     public boolean exceeded() {
@@ -42,5 +46,20 @@ public final class GateResult {
 
     public long count(GateVerdict kind) {
         return verdicts.values().stream().filter(v -> v.verdict() == kind).count();
+    }
+
+    /** Statements the parser skipped — analysis coverage lost, gated when {@code failOnDegraded}. */
+    public long skippedStatements() {
+        return skippedStatements;
+    }
+
+    /** Tables with skipped or unexpanded statements — numbers may be partial. */
+    public long incompleteTables() {
+        return incompleteTables;
+    }
+
+    /** True when analysis coverage degraded (skipped statements or incomplete tables). */
+    public boolean degraded() {
+        return skippedStatements > 0 || incompleteTables > 0;
     }
 }

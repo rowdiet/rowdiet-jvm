@@ -68,6 +68,10 @@ abstract class RowdietCheckTask : DefaultTask() {
     @get:Input
     abstract val githubOutput: Property<String>
 
+    /** When true, skipped statements or incomplete tables fail the gate instead of warning. */
+    @get:Input
+    abstract val failOnDegraded: Property<Boolean>
+
     @get:OutputFile
     abstract val reportFile: RegularFileProperty
 
@@ -85,6 +89,7 @@ abstract class RowdietCheckTask : DefaultTask() {
             .failOver(gate.toLong())
             .assumeTypes(assumeTypes.get())
             .parser(parser.get())
+            .failOnDegraded(failOnDegraded.get())
         if (baseline != null) {
             builder.baseline(baseline)
         }

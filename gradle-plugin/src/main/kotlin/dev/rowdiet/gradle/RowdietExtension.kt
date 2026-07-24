@@ -50,4 +50,11 @@ abstract class RowdietExtension {
      * runner's 10-per-severity-per-step cap; the job summary always carries the full report.
      */
     abstract val githubOutput: Property<String>
+
+    /**
+     * Gate on degraded analysis: when true, skipped statements or incomplete tables fail
+     * `rowdietCheck` instead of only warning. Convention: false. Worth enabling under the
+     * pg-exact backend, where skips indicate real problems rather than parser gaps.
+     */
+    abstract val failOnDegraded: Property<Boolean>
 }

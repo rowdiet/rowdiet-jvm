@@ -80,21 +80,22 @@ public final class Baseline {
     /**
      * Surgical acceptance: refreshes exactly the named tables' entries to their current bytes and
      * signature, pruning an entry whose table now meets this file's {@code failOver} (baselines
-     * list only debt). Throws when a name is absent from the analysis or ignored. The returned
-     * file is byte-identical outside the named entries, save the writer-version stamp.
+     * list only debt). Names match the fold key or the as-written display spelling; anything
+     * absent from the analysis (or ignored) throws. The returned file is byte-identical outside
+     * the named entries, save the writer-version stamp.
      */
     public Baseline accept(Analysis analysis, List<String> names) {
         TreeMap<String, Entry> updated = new TreeMap<>(tables);
         for (String name : names) {
             TableReport table = analysis.tables().stream()
-                    .filter(t -> !t.ignored() && t.name().equals(name))
+                    .filter(t -> !t.ignored() && (t.name().equals(name) || t.display().equals(name)))
                     .findFirst()
                     .orElseThrow(() -> new RowdietException(
                             "cannot accept `" + name + "`: no such table in the analyzed DDL (or it is ignored)"));
             if (table.avoidableBytesPerRow() > failOver) {
-                updated.put(name, new Entry(table.avoidableBytesPerRow(), table.layoutSignature()));
+                updated.put(table.name(), new Entry(table.avoidableBytesPerRow(), table.layoutSignature()));
             } else {
-                updated.remove(name);
+                updated.remove(table.name());
             }
         }
         return new Baseline(analysis.rowdietVersion(), failOver, updated);

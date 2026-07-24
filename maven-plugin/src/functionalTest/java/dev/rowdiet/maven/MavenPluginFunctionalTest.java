@@ -158,6 +158,17 @@ class MavenPluginFunctionalTest {
     }
 
     @Test
+    void failOnDegradedGatesSkippedStatements() throws Exception {
+        writeFixture("", "");
+        writeMigration("V1__broken.sql", "CREATE TABLE broken (id bigint,;\n");
+        Result lenient = mvn("verify");
+        assertEquals(0, lenient.exitCode, lenient.output);
+        Result strict = mvn("verify", "-Drowdiet.failOnDegraded=true");
+        assertNotEquals(0, strict.exitCode, strict.output);
+        assertTrue(strict.output.contains("degraded analysis"), strict.output);
+    }
+
+    @Test
     void pgExactBackendIsSelectableViaPluginDependency() throws Exception {
         writeFixture(
                 "    <configuration><parser>pg-exact</parser></configuration>\n",

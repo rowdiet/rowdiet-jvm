@@ -69,7 +69,9 @@ public final class ModelParser {
                 bool(gate, "exceeded"),
                 verdicts,
                 stringList(gate, "orphaned"),
-                stringList(gate, "expired"));
+                stringList(gate, "expired"),
+                longValue(gate, "skipped_statements"),
+                longValue(gate, "incomplete_tables"));
     }
 
     private static TableReport parseTable(Map<String, Object> table) {
@@ -83,6 +85,7 @@ public final class ModelParser {
         }
         return new TableReport(
                 string(table, "name"),
+                string(table, "display"),
                 parseOrigin(asObject(table.get("origin"), "table.origin")),
                 alteredIn,
                 bool(table, "ignored"),
@@ -96,7 +99,8 @@ public final class ModelParser {
                 stringList(table, "suggested_order"),
                 longValue(table, "avoidable_bytes_per_row"),
                 stringList(table, "assumed_types"),
-                string(table, "layout_signature"));
+                string(table, "layout_signature"),
+                longValue(table, "dropped_columns"));
     }
 
     private static ColumnReport parseColumn(Map<String, Object> column) {

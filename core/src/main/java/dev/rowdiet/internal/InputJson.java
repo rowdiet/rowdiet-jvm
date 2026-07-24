@@ -38,6 +38,9 @@ public final class InputJson {
             sb.append(']');
         }
         config.failOver().ifPresent(limit -> sb.append(",\"fail_over\":").append(limit));
+        if (config.failOnDegraded()) {
+            sb.append(",\"fail_on_degraded\":true");
+        }
         config.baseline().ifPresent(baseline -> {
             sb.append(",\"baseline\":");
             baseline.appendCompactTo(sb);

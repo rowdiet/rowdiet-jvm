@@ -12,7 +12,9 @@ public enum NoteKind {
     REDEFINED("redefined", "redefined"),
     DUPLICATE_COLUMN("duplicate_column", "duplicate-column"),
     UNKNOWN_COLUMN("unknown_column", "unknown-column"),
-    DO_BLOCK_DDL("do_block_ddl", "do-block");
+    DO_BLOCK_DDL("do_block_ddl", "do-block"),
+    UNUSED_IGNORE_MARKER("unused_ignore_marker", "unused-ignore"),
+    TEMP_TABLE_SKIPPED("temp_table_skipped", "temp-table");
 
     private final String jsonName;
     private final String label;

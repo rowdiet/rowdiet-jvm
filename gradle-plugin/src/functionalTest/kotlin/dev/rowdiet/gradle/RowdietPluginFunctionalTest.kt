@@ -207,6 +207,17 @@ class RowdietPluginFunctionalTest {
     }
 
     @Test
+    fun `failOnDegraded gates skipped statements`() {
+        writeProject("rowdiet { failOnDegraded = true }")
+        write("src/main/resources/db/migration/V1__broken.sql", "CREATE TABLE broken (id bigint,;\n")
+        val strict = runner("rowdietCheck").buildAndFail()
+        assertTrue(strict.output.contains("degraded analysis"))
+        writeProject("")
+        val lenient = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, lenient.task(":rowdietCheck")?.outcome)
+    }
+
+    @Test
     fun `no sql files anywhere skips the task`() {
         writeProject("")
         val result = runner("rowdietCheck").build()

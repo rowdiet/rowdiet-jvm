@@ -56,10 +56,18 @@ public final class TextReport {
         if (modified > 0) {
             parts.add(modified + " modified since baseline");
         }
+        if (parts.isEmpty() && gate.exceeded()) {
+            parts.add("degraded analysis (failOnDegraded)");
+        }
         return String.join(", ", parts);
     }
 
     private static void renderGateSummary(StringBuilder out, GateResult gate) {
+        if (gate.degraded()) {
+            out.append("degraded: ").append(gate.skippedStatements()).append(" statement(s) skipped, ")
+                    .append(gate.incompleteTables())
+                    .append(" table(s) incomplete — enable failOnDegraded to gate on this\n");
+        }
         if (gate.exceeded()) {
             out.append("FAIL: ").append(failureParts(gate)).append('\n');
         }

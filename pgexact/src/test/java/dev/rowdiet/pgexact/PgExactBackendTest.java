@@ -62,6 +62,14 @@ class PgExactBackendTest {
     }
 
     @Test
+    void foldKeysAreBackendIdentical() {
+        Analysis analysis = Rowdiet.analyzeSources(
+                List.of(new SqlSource("V1__init.sql", "CREATE TABLE MyCamel (enabled boolean, id bigint NOT NULL);")),
+                pgExact());
+        assertEquals("mycamel", analysis.tables().get(0).name());
+    }
+
+    @Test
     void parsesSyntaxTheSqlparserBackendSkips() {
         List<SqlSource> sources = List.of(new SqlSource(
                 "V1__booking.sql",

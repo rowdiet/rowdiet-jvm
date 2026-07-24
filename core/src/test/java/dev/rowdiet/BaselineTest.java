@@ -180,6 +180,19 @@ class BaselineTest {
     }
 
     @Test
+    void acceptMatchesTheDisplaySpellingAndKeysOnTheFoldKey() {
+        Analysis analysis = Rowdiet.analyzeSources(
+                List.of(new SqlSource(
+                        "V1__init.sql",
+                        "CREATE TABLE WastefulCamel (enabled boolean, id bigint NOT NULL,"
+                                + " priority boolean, created_at timestamptz);")),
+                RowdietConfig.builder().failOver(0).build());
+        Baseline accepted = baseline("{}").accept(analysis, List.of("WastefulCamel"));
+        assertEquals(1, accepted.tables().size());
+        assertEquals(8, accepted.tables().get("wastefulcamel").bytes());
+    }
+
+    @Test
     void acceptingAnUnknownTableFails() {
         Analysis analysis = Rowdiet.analyzeSources(List.of(WASTEFUL), RowdietConfig.defaults());
         RowdietException e = assertThrows(
