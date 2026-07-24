@@ -109,6 +109,31 @@ class MigrationFilesTest {
     }
 
     @Test
+    void collectIncludesAndReadsThroughSymlinkedSqlFiles(@TempDir Path dir) throws IOException {
+        // The no-follow gap is directories only: a *.sql that is itself a symlink to a real file
+        // is still collected (walkFileTree visits the link) and read through (readAllBytes follows
+        // it). Parity target for the Rust side: dir-skip on file_type, read-through on files.
+        Path scan = Files.createDirectories(dir.resolve("scan"));
+        Path target = dir.resolve("target.sql");
+        Files.write(target, "CREATE TABLE linked (id bigint NOT NULL);".getBytes());
+        touch(scan.resolve("V1__real.sql"));
+        try {
+            Files.createSymbolicLink(scan.resolve("V2__link.sql"), target);
+        } catch (java.io.IOException | UnsupportedOperationException noSymlinks) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symlinks unavailable");
+        }
+        List<Path> files = MigrationFiles.collect(scan);
+        List<String> names = files.stream()
+                .map(f -> f.getFileName().toString())
+                .collect(Collectors.toList());
+        assertEquals(List.of("V1__real.sql", "V2__link.sql"), names);
+        Path link = files.stream().filter(f -> f.getFileName().toString().equals("V2__link.sql"))
+                .findFirst().orElseThrow();
+        assertEquals("CREATE TABLE linked (id bigint NOT NULL);",
+                new String(Files.readAllBytes(link), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
     void collectDoesNotLoopOnASymlinkCycle(@TempDir Path dir) throws IOException {
         // Not following symlinks also means a cycle can't be traversed — no FileSystemLoopException,
         // no repeated collection. (Following would throw; core, following via is_dir(), spins.)
