@@ -130,6 +130,9 @@ artifact once rowdiet publishes):
 ./gradlew build                  # precompiles both modules, runs unit tests and the TestKit functional tests
 ```
 
+Building the modules from source needs Rust 1.88+ with the `wasm32-wasip1` target; CI builds
+them at the ref pinned in `scripts/rowdiet.ref`.
+
 Nothing is published yet; everything is local.
 
 License: MIT OR Apache-2.0.
