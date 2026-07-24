@@ -49,7 +49,7 @@ CLI's `--baseline` reads and writes):
 ./gradlew rowdietBaseline --accept=documents   # surgically refresh one entry (one-line diff)
 ```
 
-With the file present, `rowdietCheck` gates the delta instead of the world: baselined tables
+With the file present, `rowdietCheck` gates only the change: baselined tables
 pass at their recorded allowance, new tables must meet `failOver`, exceeding an allowance fails
 (`regression`, or `grown since baseline` when columns were appended), and a non-append layout
 change expires the entry — allowances are pinned to each table's layout signature, so accepted
