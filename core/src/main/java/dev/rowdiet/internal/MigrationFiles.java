@@ -29,10 +29,21 @@ public final class MigrationFiles {
         // analyzed set and the fingerprinted set identical (and sidesteps symlink cycles). This
         // diverges from the Rust CLI, which follows via is_dir(); behind-symlink migrations are a
         // documented gap pending a joint symlink-policy decision.
+        //
+        // Dot-prefixed entries (.git, .backup/, .hidden.sql) are skipped, matching the Rust
+        // walker and the Gradle fingerprint's dot excludes. The explicitly-passed root is exempt,
+        // so a migration directory that is itself dot-prefixed still works.
         Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
             @Override
+            public FileVisitResult preVisitDirectory(Path subdir, BasicFileAttributes attrs) {
+                return !subdir.equals(dir) && isDotEntry(subdir)
+                        ? FileVisitResult.SKIP_SUBTREE
+                        : FileVisitResult.CONTINUE;
+            }
+
+            @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                if (hasSqlExtension(fileName(file))) {
+                if (!isDotEntry(file) && hasSqlExtension(fileName(file))) {
                     files.add(file);
                 }
                 return FileVisitResult.CONTINUE;
@@ -40,6 +51,11 @@ public final class MigrationFiles {
         });
         files.sort(MigrationFiles::compareFiles);
         return files;
+    }
+
+    private static boolean isDotEntry(Path path) {
+        Path name = path.getFileName();
+        return name != null && name.toString().startsWith(".");
     }
 
     public static boolean hasSqlExtension(String name) {

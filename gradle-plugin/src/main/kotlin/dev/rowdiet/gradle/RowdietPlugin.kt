@@ -22,6 +22,9 @@ class RowdietPlugin : Plugin<Project> {
         // and pass silently.
         val migrationFilesView = extension.migrationDirs.asFileTree.matching { patterns ->
             patterns.include { element -> Rowdiet.isMigrationFileName(element.name) }
+            // Skip dot-prefixed entries so the fingerprint matches the engine's walk (which skips
+            // .git, .backup/, .hidden.sql). Excludes stop descent into dot-directories too.
+            patterns.exclude("**/.*", "**/.*/**")
         }
         // migrationDirs order is significant (later DDL folds onto earlier), so the ordered set of
         // directory identities is an input; without it a pure reorder would stay UP-TO-DATE. The

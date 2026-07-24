@@ -109,6 +109,31 @@ class MigrationFilesTest {
     }
 
     @Test
+    void collectSkipsDotFilesAndDotDirectories(@TempDir Path dir) throws IOException {
+        touch(dir.resolve("V1__a.sql"));
+        touch(dir.resolve(".hidden.sql"));
+        Files.createDirectories(dir.resolve(".backup"));
+        touch(dir.resolve(".backup").resolve("V9__old.sql"));
+        Files.createDirectories(dir.resolve("sub"));
+        touch(dir.resolve("sub").resolve("V2__b.sql"));
+        List<String> names = MigrationFiles.collect(dir).stream()
+                .map(f -> dir.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
+                .collect(Collectors.toList());
+        assertEquals(List.of("V1__a.sql", "sub/V2__b.sql"), names);
+    }
+
+    @Test
+    void collectScansAnExplicitlyPassedDotRoot(@TempDir Path parent) throws IOException {
+        Path dotRoot = parent.resolve(".migrations");
+        Files.createDirectories(dotRoot);
+        touch(dotRoot.resolve("V1__a.sql"));
+        List<String> names = MigrationFiles.collect(dotRoot).stream()
+                .map(f -> dotRoot.relativize(f).toString())
+                .collect(Collectors.toList());
+        assertEquals(List.of("V1__a.sql"), names);
+    }
+
+    @Test
     void collectIncludesAndReadsThroughSymlinkedSqlFiles(@TempDir Path dir) throws IOException {
         // The no-follow gap is directories only: a *.sql that is itself a symlink to a real file
         // is still collected (walkFileTree visits the link) and read through (readAllBytes follows

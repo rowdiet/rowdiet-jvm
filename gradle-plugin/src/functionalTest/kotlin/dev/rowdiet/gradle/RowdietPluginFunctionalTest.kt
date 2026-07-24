@@ -252,6 +252,17 @@ class RowdietPluginFunctionalTest {
     }
 
     @Test
+    fun `dot-directories are skipped by both the fingerprint and the analysis`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
+        write("src/main/resources/db/migration/.backup/V9__old.sql", wastefulSql)
+        write("src/main/resources/db/migration/.hidden.sql", wastefulSql)
+        val result = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
+        assertTrue(result.output.contains("1 table(s) analyzed"))
+    }
+
+    @Test
     fun `no sql files anywhere skips the task`() {
         writeProject("")
         val result = runner("rowdietCheck").build()
