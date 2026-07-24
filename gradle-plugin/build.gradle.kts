@@ -63,6 +63,11 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
     testClassesDirs = functionalTest.output.classesDirs
     classpath = functionalTest.runtimeClasspath
     useJUnitPlatform()
+    // Fixture builds must not inherit the real CI's GitHub context: a fixture rowdietCheck
+    // failure would otherwise annotate rowdiet-jvm's own run and append to its job summary.
+    // Tests that exercise the GitHub output set their own environment explicitly.
+    environment("GITHUB_ACTIONS", "false")
+    environment.remove("GITHUB_STEP_SUMMARY")
 }
 
 tasks.check {

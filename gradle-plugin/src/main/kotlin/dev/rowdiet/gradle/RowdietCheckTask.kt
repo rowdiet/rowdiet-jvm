@@ -8,7 +8,6 @@ import dev.rowdiet.Rowdiet
 import dev.rowdiet.RowdietConfig
 import dev.rowdiet.TextReport
 import java.io.File
-import java.nio.file.Path
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.InvalidUserDataException
@@ -78,7 +77,8 @@ abstract class RowdietCheckTask : DefaultTask() {
 
     @TaskAction
     fun check() {
-        val sources = MigrationSources.read(rootDirectory.get().asFile.toPath(), migrationDirs.files)
+        val root = rootDirectory.get().asFile.toPath()
+        val sources = Rowdiet.collectSources(root, migrationDirs.files.map { it.toPath() })
         val gate = failOver.get()
         val baseline = baselineFiles.files.firstOrNull { it.isFile }?.let { Baseline.read(it.toPath()) }
         val builder = RowdietConfig.builder()
@@ -160,22 +160,10 @@ abstract class RowdietCheckTask : DefaultTask() {
         }
     }
 
-    private fun workspacePrefix(): String {
-        val workspace = providerFactory.environmentVariable("GITHUB_WORKSPACE").orNull ?: return ""
-        val projectRoot = canonical(rootDirectory.get().asFile.toPath())
-        val workspaceRoot = canonical(Path.of(workspace))
-        if (projectRoot == workspaceRoot || !projectRoot.startsWith(workspaceRoot)) {
-            return ""
-        }
-        val relative = workspaceRoot.relativize(projectRoot).toString()
-        return relative.replace(projectRoot.fileSystem.separator, "/") + "/"
-    }
-
-    private fun canonical(path: Path): Path = try {
-        path.toRealPath()
-    } catch (notResolvable: java.io.IOException) {
-        path.toAbsolutePath().normalize()
-    }
+    private fun workspacePrefix(): String = GithubReport.repoRelativePrefix(
+        rootDirectory.get().asFile.toPath(),
+        providerFactory.environmentVariable("GITHUB_WORKSPACE").orNull,
+    )
 
     private companion object {
         const val MAX_ANNOTATIONS_PER_SEVERITY = 10

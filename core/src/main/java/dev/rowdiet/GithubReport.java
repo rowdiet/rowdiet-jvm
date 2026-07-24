@@ -1,5 +1,8 @@
 package dev.rowdiet;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -225,6 +228,32 @@ public final class GithubReport {
 
     private static String markdownCell(String value) {
         return value.replace("|", "\\|").replace("\n", " ");
+    }
+
+    /**
+     * The {@code pathPrefix} for a project living inside a checked-out repo: the project root
+     * relativized against {@code $GITHUB_WORKSPACE}, symlink-safe, {@code /}-separated, with a
+     * trailing {@code /} — or empty when the workspace is unset, equal to the root, or unrelated.
+     */
+    public static String repoRelativePrefix(Path projectRoot, String githubWorkspace) {
+        if (githubWorkspace == null || githubWorkspace.isEmpty()) {
+            return "";
+        }
+        Path root = canonical(projectRoot);
+        Path workspace = canonical(Paths.get(githubWorkspace));
+        if (root.equals(workspace) || !root.startsWith(workspace)) {
+            return "";
+        }
+        String relative = workspace.relativize(root).toString();
+        return relative.replace(root.getFileSystem().getSeparator(), "/") + "/";
+    }
+
+    private static Path canonical(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException notResolvable) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     /** Message-data escaping per actions/toolkit: {@code %}, CR, LF. */

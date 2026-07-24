@@ -1,5 +1,6 @@
 plugins {
     `java-library`
+    `maven-publish`
 }
 
 group = "dev.rowdiet"
@@ -7,6 +8,21 @@ version = "0.1.0"
 
 base {
     archivesName = "rowdiet-jvm"
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            artifactId = "rowdiet-jvm"
+            from(components["java"])
+        }
+    }
+    repositories {
+        maven {
+            name = "functionalTest"
+            url = uri(rootProject.layout.buildDirectory.dir("functional-maven-repo"))
+        }
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {

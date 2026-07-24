@@ -13,8 +13,8 @@ engine is a library; plugins stay thin (the Gradle adapter jar is 16 KB).
 | `core` | `dev.rowdiet:rowdiet-jvm` | v1 — engine, typed result model, JUnit gate |
 | `gradle-plugin` | `dev.rowdiet.rowdiet` (plugin id) | v1 — `rowdietCheck` wired into `check` |
 | `pgexact` | `dev.rowdiet:rowdiet-jvm-pgexact` | v1 — opt-in exact-grammar backend (libpg_query) |
+| `maven-plugin` | `dev.rowdiet:rowdiet-maven-plugin` | v1 — the same gate as a mojo, bound to `verify` |
 | `flyway` | `dev.rowdiet:rowdiet-flyway` | planned — `BEFORE_MIGRATE` Flyway `Callback` |
-| `maven-plugin` | `dev.rowdiet:rowdiet-maven-plugin` | planned — same gate as a mojo |
 
 ## Gradle
 
@@ -85,6 +85,27 @@ Chicory's interpreter (everything else is precompiled; still no ASM, same four C
 Statement parsing is roughly an order of magnitude slower than sqlparser — a 494-file history
 analyzes in ~3 s instead of ~1 s including JVM start, and Gradle's up-to-date checks make the
 steady-state cost zero either way. In tests: `RowdietConfig.builder().parser("pg-exact")`.
+
+## Maven
+
+```xml
+<plugin>
+  <groupId>dev.rowdiet</groupId>
+  <artifactId>rowdiet-maven-plugin</artifactId>
+  <version>0.1.0</version>
+  <executions>
+    <execution><goals><goal>check</goal></goals></execution>
+  </executions>
+</plugin>
+```
+
+`rowdiet:check` binds to `verify` with the same semantics as the Gradle task: default dir
+`src/main/resources/db/migration`, a committed `rowdiet-baseline.json` honored when present,
+the raw analysis JSON under `target/rowdiet/`, GitHub Actions annotations plus a job summary
+when running in CI, and `-Drowdiet.skip=true` to bypass. Write or update the baseline with
+`mvn dev.rowdiet:rowdiet-maven-plugin:0.1.0:baseline` (surgical accepts via
+`-Drowdiet.accept=<table>[,<table>]`). The pg-exact backend needs a `<dependencies>` entry for
+`rowdiet-jvm-pgexact` on the plugin plus `<parser>pg-exact</parser>` in its configuration.
 
 ## JUnit guard (no plugin needed)
 

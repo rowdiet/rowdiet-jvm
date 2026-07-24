@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hand-written descriptor: two mojos with flat parameters. Field injection resolves by name
+     against the (Abstract)RowdietMojo hierarchy; the real-mvn functional tests validate it. -->
+<plugin>
+  <name>rowdiet-maven-plugin</name>
+  <description>Postgres column-tetris linter: gates avoidable alignment padding in migration DDL.</description>
+  <groupId>dev.rowdiet</groupId>
+  <artifactId>rowdiet-maven-plugin</artifactId>
+  <version>0.1.0</version>
+  <goalPrefix>rowdiet</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <inheritedByDefault>true</inheritedByDefault>
+  <mojos>
+    <mojo>
+      <goal>check</goal>
+      <description>Analyzes migration DDL for avoidable alignment padding and fails the build above the gate.</description>
+      <implementation>dev.rowdiet.maven.CheckMojo</implementation>
+      <language>java</language>
+      <phase>verify</phase>
+      <requiresProject>true</requiresProject>
+      <threadSafe>true</threadSafe>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <parameters>
+        <parameter>
+          <name>basedir</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>Base for relative migration dirs and report-relative source names.</description>
+        </parameter>
+        <parameter>
+          <name>migrationDirs</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Migration directories; default src/main/resources/db/migration.</description>
+        </parameter>
+        <parameter>
+          <name>failOver</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Gate threshold in avoidable bytes per row; fails strictly above it.</description>
+        </parameter>
+        <parameter>
+          <name>assumeTypes</name>
+          <type>java.util.Map</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Teaches unknown column types: name to varlena:ALIGN or fixed:LEN:ALIGN.</description>
+        </parameter>
+        <parameter>
+          <name>parser</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Parser backend: sqlparser (embedded) or pg-exact (plugin dependency).</description>
+        </parameter>
+        <parameter>
+          <name>baselineFile</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Committed freeze-known-debt file; honored when present.</description>
+        </parameter>
+        <parameter>
+          <name>reportFile</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Where the raw analysis JSON is written.</description>
+        </parameter>
+        <parameter>
+          <name>skip</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Skips the check entirely.</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <basedir implementation="java.io.File" default-value="${project.basedir}"/>
+        <failOver implementation="int" default-value="0">${rowdiet.failOver}</failOver>
+        <parser implementation="java.lang.String" default-value="sqlparser">${rowdiet.parser}</parser>
+        <baselineFile implementation="java.io.File" default-value="${project.basedir}/rowdiet-baseline.json"/>
+        <reportFile implementation="java.io.File" default-value="${project.build.directory}/rowdiet/rowdiet.json"/>
+        <skip implementation="boolean" default-value="false">${rowdiet.skip}</skip>
+      </configuration>
+    </mojo>
+    <mojo>
+      <goal>baseline</goal>
+      <description>Writes the freeze-known-debt baseline (full rewrite, or -Drowdiet.accept=table[,table]).</description>
+      <implementation>dev.rowdiet.maven.BaselineMojo</implementation>
+      <language>java</language>
+      <requiresProject>true</requiresProject>
+      <threadSafe>true</threadSafe>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <parameters>
+        <parameter>
+          <name>basedir</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>Base for relative migration dirs and report-relative source names.</description>
+        </parameter>
+        <parameter>
+          <name>migrationDirs</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Migration directories; default src/main/resources/db/migration.</description>
+        </parameter>
+        <parameter>
+          <name>failOver</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Gate recorded as the baseline's default for unbaselined tables.</description>
+        </parameter>
+        <parameter>
+          <name>assumeTypes</name>
+          <type>java.util.Map</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Teaches unknown column types: name to varlena:ALIGN or fixed:LEN:ALIGN.</description>
+        </parameter>
+        <parameter>
+          <name>parser</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Parser backend: sqlparser (embedded) or pg-exact (plugin dependency).</description>
+        </parameter>
+        <parameter>
+          <name>baselineFile</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Where the baseline is written (and read for surgical accepts).</description>
+        </parameter>
+        <parameter>
+          <name>accept</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Comma-separated table names to surgically refresh instead of rewriting.</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <basedir implementation="java.io.File" default-value="${project.basedir}"/>
+        <failOver implementation="int" default-value="0">${rowdiet.failOver}</failOver>
+        <parser implementation="java.lang.String" default-value="sqlparser">${rowdiet.parser}</parser>
+        <baselineFile implementation="java.io.File" default-value="${project.basedir}/rowdiet-baseline.json"/>
+        <accept implementation="java.lang.String">${rowdiet.accept}</accept>
+      </configuration>
+    </mojo>
+  </mojos>
+</plugin>

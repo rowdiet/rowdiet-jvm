@@ -59,7 +59,8 @@ abstract class RowdietBaselineTask : DefaultTask() {
 
     @TaskAction
     fun writeBaseline() {
-        val sources = MigrationSources.read(rootDirectory.get().asFile.toPath(), migrationDirs.files)
+        val root = rootDirectory.get().asFile.toPath()
+        val sources = Rowdiet.collectSources(root, migrationDirs.files.map { it.toPath() })
         val config = RowdietConfig.builder()
             .failOver(failOver.get().toLong())
             .assumeTypes(assumeTypes.get())

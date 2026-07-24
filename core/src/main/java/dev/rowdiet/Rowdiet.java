@@ -44,6 +44,34 @@ public final class Rowdiet {
         return analyzeSources(sources, config);
     }
 
+    /**
+     * Build-tool collection: version-ordered sources from each existing directory (missing ones
+     * are skipped, unlike {@link #analyze}), named relative to {@code namingRoot} when under it
+     * (absolute otherwise), with {@code /} separators. This is what the Gradle and Maven
+     * adapters feed to {@link #analyzeSources}.
+     */
+    public static List<SqlSource> collectSources(Path namingRoot, List<Path> migrationDirs) {
+        List<SqlSource> sources = new ArrayList<>();
+        for (Path dir : migrationDirs) {
+            if (!Files.isDirectory(dir)) {
+                continue;
+            }
+            for (Path file : collectSqlFiles(dir)) {
+                Path name = file.startsWith(namingRoot) ? namingRoot.relativize(file) : file;
+                byte[] bytes;
+                try {
+                    bytes = Files.readAllBytes(file);
+                } catch (IOException e) {
+                    throw new RowdietException(file + ": " + e.getMessage(), e);
+                }
+                sources.add(new SqlSource(
+                        name.toString().replace(file.getFileSystem().getSeparator(), "/"),
+                        new String(bytes, StandardCharsets.UTF_8)));
+            }
+        }
+        return sources;
+    }
+
     /** Analyzes in-memory sources in the given order (order matters: later DDL folds onto earlier). */
     public static Analysis analyzeSources(List<SqlSource> sources, RowdietConfig config) {
         return ModelParser.parse(lintJson(InputJson.build(sources, config), config.parser()));

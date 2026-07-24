@@ -9,6 +9,7 @@ chicory-wasi = { module = "com.dylibso.chicory:wasi", version.ref = "chicory" }
 chicory-wasm = { module = "com.dylibso.chicory:wasm", version.ref = "chicory" }
 chicory-log = { module = "com.dylibso.chicory:log", version.ref = "chicory" }
 chicory-compiler-cli = { module = "com.dylibso.chicory:build-time-compiler-cli-experimental", version.ref = "chicory" }
+maven-plugin-api = { module = "org.apache.maven:maven-plugin-api", version = "3.9.9" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
