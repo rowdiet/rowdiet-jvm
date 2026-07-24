@@ -2,14 +2,12 @@ package dev.rowdiet.internal;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -24,18 +22,22 @@ public final class MigrationFiles {
 
     public static List<Path> collect(Path dir) throws IOException {
         List<Path> files = new ArrayList<>();
-        // FOLLOW_LINKS mirrors the Rust side (std is_dir() + read_dir follow symlinks), so a
-        // migration reachable only through a symlinked directory is analyzed, not silently missed.
-        Files.walkFileTree(dir, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
-                new SimpleFileVisitor<Path>() {
-                    @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                        if (hasSqlExtension(fileName(file))) {
-                            files.add(file);
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
+        // Directory symlinks are NOT followed, deliberately: Gradle's input fingerprint
+        // (ConfigurableFileCollection.asFileTree) does not descend directory symlinks, so a
+        // walker that did would analyze behind-symlink migrations the fingerprint never tracked —
+        // an edit there would stay UP-TO-DATE and pass a stale gate. Not following keeps the
+        // analyzed set and the fingerprinted set identical (and sidesteps symlink cycles). This
+        // diverges from the Rust CLI, which follows via is_dir(); behind-symlink migrations are a
+        // documented gap pending a joint symlink-policy decision.
+        Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (hasSqlExtension(fileName(file))) {
+                    files.add(file);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
         files.sort(MigrationFiles::compareFiles);
         return files;
     }

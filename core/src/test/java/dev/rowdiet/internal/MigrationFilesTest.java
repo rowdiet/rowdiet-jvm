@@ -88,7 +88,9 @@ class MigrationFilesTest {
     }
 
     @Test
-    void collectFollowsSymlinkedDirectories(@TempDir Path dir) throws IOException {
+    void collectDoesNotDescendDirectorySymlinks(@TempDir Path dir) throws IOException {
+        // Consistency with Gradle's input fingerprint, which does not follow directory symlinks:
+        // a behind-symlink migration must be invisible to BOTH, never analyzed-but-untracked.
         Path real = dir.resolve("real");
         Files.createDirectories(real);
         touch(real.resolve("V1__linked.sql"));
@@ -103,7 +105,25 @@ class MigrationFilesTest {
         List<String> names = MigrationFiles.collect(scan).stream()
                 .map(f -> scan.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
                 .collect(Collectors.toList());
-        assertEquals(List.of("V0__base.sql", "link/V1__linked.sql"), names);
+        assertEquals(List.of("V0__base.sql"), names);
+    }
+
+    @Test
+    void collectDoesNotLoopOnASymlinkCycle(@TempDir Path dir) throws IOException {
+        // Not following symlinks also means a cycle can't be traversed — no FileSystemLoopException,
+        // no repeated collection. (Following would throw; core, following via is_dir(), spins.)
+        Path sub = dir.resolve("sub");
+        Files.createDirectories(sub);
+        touch(sub.resolve("V1__x.sql"));
+        try {
+            Files.createSymbolicLink(sub.resolve("loop"), dir);
+        } catch (java.io.IOException | UnsupportedOperationException noSymlinks) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symlinks unavailable");
+        }
+        List<String> names = MigrationFiles.collect(dir).stream()
+                .map(f -> dir.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
+                .collect(Collectors.toList());
+        assertEquals(List.of("sub/V1__x.sql"), names);
     }
 
     @Test
