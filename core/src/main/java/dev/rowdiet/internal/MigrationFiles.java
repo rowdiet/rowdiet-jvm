@@ -2,12 +2,14 @@ package dev.rowdiet.internal;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -22,22 +24,35 @@ public final class MigrationFiles {
 
     public static List<Path> collect(Path dir) throws IOException {
         List<Path> files = new ArrayList<>();
-        Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                if (hasSqlExtension(fileName(file))) {
-                    files.add(file);
-                }
-                return FileVisitResult.CONTINUE;
-            }
-        });
+        // FOLLOW_LINKS mirrors the Rust side (std is_dir() + read_dir follow symlinks), so a
+        // migration reachable only through a symlinked directory is analyzed, not silently missed.
+        Files.walkFileTree(dir, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
+                new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                        if (hasSqlExtension(fileName(file))) {
+                            files.add(file);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
         files.sort(MigrationFiles::compareFiles);
         return files;
     }
 
-    static boolean hasSqlExtension(String name) {
+    public static boolean hasSqlExtension(String name) {
         int dot = name.lastIndexOf('.');
-        return dot > 0 && name.regionMatches(true, dot + 1, "sql", 0, 3) && name.length() == dot + 4;
+        if (dot <= 0 || name.length() != dot + 4) {
+            return false;
+        }
+        // ASCII-only, mirroring Rust's eq_ignore_ascii_case; regionMatches(true, …) would fold
+        // non-ASCII (e.g. U+017F ſ → 'S') and over-collect files the CLI ignores.
+        return asciiSqlChar(name.charAt(dot + 1), 's') && asciiSqlChar(name.charAt(dot + 2), 'q')
+                && asciiSqlChar(name.charAt(dot + 3), 'l');
+    }
+
+    private static boolean asciiSqlChar(char actual, char lower) {
+        return actual == lower || actual == Character.toUpperCase(lower);
     }
 
     static int compareFiles(Path a, Path b) {

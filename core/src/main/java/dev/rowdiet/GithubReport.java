@@ -1,6 +1,7 @@
 package dev.rowdiet;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -14,8 +15,14 @@ import java.util.Map;
  * 10-annotations-per-severity-per-step budget (overflow is otherwise dropped silently), and
  * repo-root-relative paths via {@code pathPrefix}. The summary is never budgeted — it is the
  * surface that survives the caps.
+ *
+ * <p>Unlike the CLI, this does not spend a {@code ::notice} slot on a "N suppressed" annotation
+ * (so all ten notice slots carry findings); the dropped count is returned in {@link Output#dropped}
+ * for the adapter to log instead.
  */
 public final class GithubReport {
+    private static final int MESSAGE_CAP_BYTES = 4000;
+
     private GithubReport() {
     }
 
@@ -119,11 +126,11 @@ public final class GithubReport {
 
         void add(String severity, String file, int line, String title, String message) {
             emit(severity, "::" + severity + " file=" + escapeProperty(file) + ",line=" + line
-                    + ",title=" + escapeProperty(title) + "::" + escapeData(message));
+                    + ",title=" + escapeProperty(title) + "::" + escapeData(cap(message)));
         }
 
         void addFileless(String severity, String title, String message) {
-            emit(severity, "::" + severity + " title=" + escapeProperty(title) + "::" + escapeData(message));
+            emit(severity, "::" + severity + " title=" + escapeProperty(title) + "::" + escapeData(cap(message)));
         }
 
         private void emit(String severity, String command) {
@@ -226,8 +233,23 @@ public final class GithubReport {
         throw new IllegalStateException("unreachable");
     }
 
+    /**
+     * Caps the message at 4000 UTF-8 bytes before escaping, on a char boundary — mirroring the
+     * CLI, so the runner's 4096-byte annotation limit never truncates mid-escape-sequence.
+     */
+    static String cap(String message) {
+        if (message.getBytes(StandardCharsets.UTF_8).length <= MESSAGE_CAP_BYTES) {
+            return message;
+        }
+        int end = message.length();
+        while (end > 0 && message.substring(0, end).getBytes(StandardCharsets.UTF_8).length > MESSAGE_CAP_BYTES) {
+            end--;
+        }
+        return message.substring(0, end);
+    }
+
     private static String markdownCell(String value) {
-        return value.replace("|", "\\|").replace("\n", " ");
+        return value.replace("|", "\\|").replace("`", "'").replace("\n", " ");
     }
 
     /**

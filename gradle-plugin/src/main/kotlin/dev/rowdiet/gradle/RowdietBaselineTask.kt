@@ -44,6 +44,10 @@ abstract class RowdietBaselineTask : DefaultTask() {
     @get:Input
     abstract val parser: Property<String>
 
+    /** Ordered directory identities: order changes the fold and thus the recorded baseline. */
+    @get:Input
+    abstract val migrationDirOrder: ListProperty<String>
+
     @get:Internal
     abstract val rootDirectory: DirectoryProperty
 

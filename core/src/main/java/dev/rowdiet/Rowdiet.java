@@ -77,6 +77,14 @@ public final class Rowdiet {
         return ModelParser.parse(lintJson(InputJson.build(sources, config), config.parser()));
     }
 
+    /**
+     * Whether this file name is one the engine collects: an ASCII {@code *.sql} extension,
+     * case-insensitive. Adapters use this to fingerprint exactly the set that gets analyzed.
+     */
+    public static boolean isMigrationFileName(String fileName) {
+        return MigrationFiles.hasSqlExtension(fileName);
+    }
+
     /** All {@code *.sql} under {@code dir} (recursive), version-ordered exactly like the CLI. */
     public static List<Path> collectSqlFiles(Path dir) {
         try {

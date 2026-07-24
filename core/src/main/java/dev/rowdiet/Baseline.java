@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,6 +21,22 @@ import java.util.TreeMap;
  * happens inside the module — pass a baseline via {@link RowdietConfig.Builder#baseline}.
  */
 public final class Baseline {
+    // serde's BTreeMap<String,_> orders keys by UTF-8 byte order (Rust String Ord); Java's natural
+    // String order is UTF-16 code units, which inverts for supplementary-plane vs U+E000–U+FFFF
+    // keys. Order the table map by UTF-8 so the pretty output stays byte-identical to the CLI.
+    private static final Comparator<String> BY_UTF8 = (a, b) -> {
+        byte[] x = a.getBytes(StandardCharsets.UTF_8);
+        byte[] y = b.getBytes(StandardCharsets.UTF_8);
+        int shared = Math.min(x.length, y.length);
+        for (int i = 0; i < shared; i++) {
+            int c = Integer.compare(x[i] & 0xff, y[i] & 0xff);
+            if (c != 0) {
+                return c;
+            }
+        }
+        return Integer.compare(x.length, y.length);
+    };
+
     private final String rowdietVersion;
     private final long failOver;
     private final TreeMap<String, Entry> tables;
@@ -68,7 +85,7 @@ public final class Baseline {
      * at current bytes and signature; orphaned and expired entries vanish by construction.
      */
     public static Baseline fromAnalysis(Analysis analysis, long failOver) {
-        TreeMap<String, Entry> tables = new TreeMap<>();
+        TreeMap<String, Entry> tables = new TreeMap<>(BY_UTF8);
         for (TableReport table : analysis.tables()) {
             if (!table.ignored() && table.avoidableBytesPerRow() > failOver) {
                 tables.put(table.name(), new Entry(table.avoidableBytesPerRow(), table.layoutSignature()));
@@ -85,7 +102,8 @@ public final class Baseline {
      * the named entries, save the writer-version stamp.
      */
     public Baseline accept(Analysis analysis, List<String> names) {
-        TreeMap<String, Entry> updated = new TreeMap<>(tables);
+        TreeMap<String, Entry> updated = new TreeMap<>(BY_UTF8);
+        updated.putAll(tables);
         for (String name : names) {
             TableReport table = analysis.tables().stream()
                     .filter(t -> !t.ignored() && (t.name().equals(name) || t.display().equals(name)))
@@ -135,7 +153,7 @@ public final class Baseline {
         if (!(tablesValue instanceof Map)) {
             throw new RowdietException("expected tables object");
         }
-        TreeMap<String, Entry> tables = new TreeMap<>();
+        TreeMap<String, Entry> tables = new TreeMap<>(BY_UTF8);
         for (Map.Entry<?, ?> entry : ((Map<?, ?>) tablesValue).entrySet()) {
             if (!(entry.getValue() instanceof Map)) {
                 throw new RowdietException("expected object entry for table " + entry.getKey());

@@ -102,4 +102,21 @@ class GithubReportTest {
         assertEquals("a%25b%0Dc%0Ad", GithubReport.escapeData("a%b\rc\nd"));
         assertEquals("a%3Ab%2Cc%25d", GithubReport.escapeProperty("a:b,c%d"));
     }
+
+    @Test
+    void messagesAreCappedAt4000BytesOnACharBoundary() {
+        StringBuilder ascii = new StringBuilder();
+        for (int i = 0; i < 5000; i++) {
+            ascii.append('x');
+        }
+        assertEquals(4000, GithubReport.cap(ascii.toString()).length());
+        StringBuilder multibyte = new StringBuilder();
+        for (int i = 0; i < 3000; i++) {
+            multibyte.append('é'); // é = 2 UTF-8 bytes
+        }
+        String capped = GithubReport.cap(multibyte.toString());
+        assertTrue(capped.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 4000);
+        assertEquals(2000, capped.length());
+    }
+
 }

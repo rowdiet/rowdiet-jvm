@@ -4,7 +4,7 @@ In-process rowdiet (the Postgres column-tetris linter, its own repo) for the JVM
 library wrapping the rowdiet wasm module in
 [Chicory](https://chicory.dev) (pure JVM — **no native binaries, no per-platform artifacts,
 Java 11+**), with thin adapters per consumer. Layered like Flyway/ArchUnit/Testcontainers: the
-engine is a library; plugins stay thin (the Gradle adapter jar is 16 KB).
+engine is a library; plugins stay thin (the Gradle adapter jar is ~24 KB).
 
 ## Modules
 
@@ -32,8 +32,11 @@ rowdiet {
 
 `rowdietCheck` runs as part of `check`: it analyzes every `*.sql` under each migration directory
 in Flyway version order, prints the table-by-table report when the gate trips, and writes the raw
-analysis JSON (the CLI's `--format json` envelope) to `build/reports/rowdiet/rowdiet.json`. The
-task is cacheable and configuration-cache-safe; without any `*.sql` input it is `NO-SOURCE`.
+analysis JSON (the same fields the CLI's `--format json` emits, compact with an added `parser`
+field) to `build/reports/rowdiet/rowdiet.json`. The task is cacheable and
+configuration-cache-safe; without any `*.sql` input it is `NO-SOURCE`. GitHub annotations and the
+job summary are emitted on runs where the task actually executes — a content change re-runs it,
+but a cache hit or up-to-date run produces neither.
 
 ### Baseline: adopting rowdiet on an existing schema
 
@@ -127,7 +130,9 @@ model (`Analysis` → `TableReport` → columns, order stats, notes) plus the ra
   build time by Chicory's build-time compiler with `--interpreter-fallback=FAIL`; the core jar
   (~1.1 MB) ships those classes plus the module's `.meta`. Runtime dependencies are the four
   Chicory jars (~430 KB) — no ASM, no interpreter, no runtime codegen.
-- Each call instantiates a fresh module (~100 ms), so the API is thread-safe and state-free.
+- Each call runs a fresh module instance, so the API is thread-safe and state-free. The wasm
+  module itself is loaded once and cached; the first analysis pays a ~150 ms class-loading warmup,
+  later calls are ~2 ms each.
 - Differential check against the rowdiet CLI over a private 80-directory / 1,950-file migration
   corpus, per backend: identical per-table signatures (natts, tier, avoidable bytes/row,
   ignored/incomplete, assumed types), note kinds, and gate decisions — 486 table reports with

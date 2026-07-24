@@ -71,11 +71,39 @@ class MigrationFilesTest {
     void sqlExtensionMatchingIsCaseInsensitiveAndDotAware() {
         assertTrue(MigrationFiles.hasSqlExtension("a.sql"));
         assertTrue(MigrationFiles.hasSqlExtension("a.SQL"));
+        assertTrue(MigrationFiles.hasSqlExtension("a.Sql"));
+        assertTrue(MigrationFiles.hasSqlExtension("a.sQl"));
         assertTrue(MigrationFiles.hasSqlExtension("a.b.sql"));
         assertTrue(!MigrationFiles.hasSqlExtension(".sql"));
         assertTrue(!MigrationFiles.hasSqlExtension("a.sqlx"));
         assertTrue(!MigrationFiles.hasSqlExtension("sql"));
         assertTrue(!MigrationFiles.hasSqlExtension("a."));
+    }
+
+    @Test
+    void extensionMatchingIsAsciiOnlyNotUnicodeCaseFolding() {
+        // U+017F (ſ, long s) uppercases to 'S' under Unicode folding; the Rust side uses
+        // eq_ignore_ascii_case, so this file must NOT be collected.
+        assertTrue(!MigrationFiles.hasSqlExtension("a.ſql"));
+    }
+
+    @Test
+    void collectFollowsSymlinkedDirectories(@TempDir Path dir) throws IOException {
+        Path real = dir.resolve("real");
+        Files.createDirectories(real);
+        touch(real.resolve("V1__linked.sql"));
+        Path scan = dir.resolve("scan");
+        Files.createDirectories(scan);
+        touch(scan.resolve("V0__base.sql"));
+        try {
+            Files.createSymbolicLink(scan.resolve("link"), real);
+        } catch (java.io.IOException | UnsupportedOperationException noSymlinks) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symlinks unavailable");
+        }
+        List<String> names = MigrationFiles.collect(scan).stream()
+                .map(f -> scan.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
+                .collect(Collectors.toList());
+        assertEquals(List.of("V0__base.sql", "link/V1__linked.sql"), names);
     }
 
     @Test

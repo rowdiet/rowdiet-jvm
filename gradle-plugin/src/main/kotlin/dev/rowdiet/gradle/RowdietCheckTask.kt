@@ -15,6 +15,7 @@ import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -54,6 +55,10 @@ abstract class RowdietCheckTask : DefaultTask() {
 
     @get:Input
     abstract val parser: Property<String>
+
+    /** Ordered directory identities: order changes the fold and thus the verdict, so it is an input. */
+    @get:Input
+    abstract val migrationDirOrder: ListProperty<String>
 
     /** The baseline file when one exists — missing files are simply not a baseline. */
     @get:InputFiles

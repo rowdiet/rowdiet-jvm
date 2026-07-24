@@ -4,6 +4,7 @@ import java.io.File
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -215,6 +216,39 @@ class RowdietPluginFunctionalTest {
         writeProject("")
         val lenient = runner("rowdietCheck").build()
         assertEquals(TaskOutcome.SUCCESS, lenient.task(":rowdietCheck")?.outcome)
+    }
+
+    @Test
+    fun `mixed-case sql extension is tracked and gated, not silently skipped`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.Sql", wastefulSql)
+        val result = runner("rowdietCheck").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, result.task(":rowdietCheck")?.outcome)
+        assertTrue(result.output.contains("wasteful_layout"))
+    }
+
+    @Test
+    fun `check wiring works for a lifecycle-base-only project`() {
+        write("settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+        write(
+            "build.gradle.kts",
+            "plugins {\n    `lifecycle-base`\n    id(\"dev.rowdiet.rowdiet\")\n}\n",
+        )
+        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        val result = runner("check").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, result.task(":rowdietCheck")?.outcome)
+    }
+
+    @Test
+    fun `reordering migrationDirs re-runs the task instead of staying up to date`() {
+        writeProject("rowdiet { migrationDirs.setFrom(\"a\", \"b\") }")
+        write("a/V1__create.sql", "CREATE TABLE t (id bigint NOT NULL);\n")
+        write("b/V2__alter.sql", "ALTER TABLE t ADD COLUMN flag boolean;\n")
+        val first = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, first.task(":rowdietCheck")?.outcome)
+        writeProject("rowdiet { migrationDirs.setFrom(\"b\", \"a\") }")
+        val second = runner("rowdietCheck").build()
+        assertNotEquals(TaskOutcome.UP_TO_DATE, second.task(":rowdietCheck")?.outcome)
     }
 
     @Test

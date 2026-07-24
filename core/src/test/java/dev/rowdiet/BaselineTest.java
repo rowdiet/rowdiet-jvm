@@ -128,6 +128,21 @@ class BaselineTest {
     }
 
     @Test
+    void tableKeysSerializeInUtf8ByteOrderLikeSerde() {
+        // U+E000 (ee 80 80) sorts before U+1F4A9 (f0 9f 92 a9) in UTF-8/code-point order --
+        // serde's BTreeMap order. Java's natural String order (UTF-16) inverts them via the
+        // surrogate range, so a naive TreeMap diverges from the CLI's bytes for such keys.
+        // Escapes, not literals, so source encoding cannot muddy the test.
+        String bmp = "t_\ue000";
+        String supplementary = "t_\ud83d\udca9";
+        Baseline baseline = Baseline.parse("{\"rowdiet\":\"t\",\"fail_over\":0,\"tables\":{"
+                + "\"" + supplementary + "\":{\"bytes\":4,\"layout\":\"f8d\"},"
+                + "\"" + bmp + "\":{\"bytes\":4,\"layout\":\"f8d\"}}}");
+        String json = baseline.toJson();
+        assertTrue(json.indexOf(bmp) < json.indexOf(supplementary), json);
+    }
+
+    @Test
     void serializationIsByteIdenticalToTheCliFormat() {
         String cliWritten = "{\n"
                 + "  \"rowdiet\": \"0.1.0\",\n"
