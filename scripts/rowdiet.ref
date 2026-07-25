@@ -1,3 +1,3 @@
 # rowdiet (Rust repo) ref that CI builds the wasm modules from. Bump deliberately when adopting
 # upstream changes; local development floats on the ROWDIET_REPO checkout instead.
-5f65547d94641e68531972d98291e47cd25facb5
+b09d114a94716780dba81825ce34e6f8a0c9d12f
