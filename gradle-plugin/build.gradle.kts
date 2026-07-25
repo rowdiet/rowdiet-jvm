@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.jvm)
     `java-gradle-plugin`
+    alias(libs.plugins.plugin.publish)
 }
 
 group = "dev.rowdiet"
@@ -25,12 +26,16 @@ dependencies {
 }
 
 gradlePlugin {
+    website = "https://github.com/rowdiet/rowdiet-jvm"
+    vcsUrl = "https://github.com/rowdiet/rowdiet-jvm.git"
     plugins {
         create("rowdiet") {
             id = "dev.rowdiet.rowdiet"
             implementationClass = "dev.rowdiet.gradle.RowdietPlugin"
-            displayName = "rowdiet"
-            description = "Postgres column-tetris linter: gates avoidable alignment padding in migration DDL"
+            displayName = "rowdiet — Postgres migration padding linter"
+            description = "Gates avoidable alignment padding (column-tetris) in Postgres migration DDL, " +
+                "with a freeze-known-debt baseline for brownfield adoption."
+            tags = listOf("postgres", "migration", "flyway", "linter", "database", "alignment")
         }
     }
 }

@@ -1,6 +1,7 @@
 plugins {
     `java-library`
     `maven-publish`
+    signing
 }
 
 group = "dev.rowdiet"
@@ -10,11 +11,45 @@ base {
     archivesName = "rowdiet-jvm"
 }
 
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {
             artifactId = "rowdiet-jvm"
             from(components["java"])
+            pom {
+                name = "rowdiet-jvm"
+                description = "In-process rowdiet: the Postgres column-tetris migration linter as a JVM library."
+                url = "https://github.com/rowdiet/rowdiet-jvm"
+                licenses {
+                    license {
+                        name = "MIT License"
+                        url = "https://opensource.org/licenses/MIT"
+                        distribution = "repo"
+                    }
+                    license {
+                        name = "Apache License 2.0"
+                        url = "https://www.apache.org/licenses/LICENSE-2.0"
+                        distribution = "repo"
+                    }
+                }
+                developers {
+                    developer {
+                        id = "rowdiet"
+                        name = "rowdiet"
+                        url = "https://github.com/rowdiet"
+                    }
+                }
+                scm {
+                    url = "https://github.com/rowdiet/rowdiet-jvm"
+                    connection = "scm:git:https://github.com/rowdiet/rowdiet-jvm.git"
+                    developerConnection = "scm:git:ssh://git@github.com/rowdiet/rowdiet-jvm.git"
+                }
+            }
         }
     }
     repositories {
@@ -22,12 +57,31 @@ publishing {
             name = "functionalTest"
             url = uri(rootProject.layout.buildDirectory.dir("functional-maven-repo"))
         }
+        maven {
+            name = "localStaging"
+            url = uri(rootProject.layout.buildDirectory.dir("staging-deploy"))
+        }
     }
+}
+
+// Signs only when a key is provided (SIGNING_KEY/SIGNING_PASSWORD env, ASCII-armored) so local
+// builds and the functional-test publish work unsigned; Maven Central requires the signature.
+val signingKey = providers.environmentVariable("SIGNING_KEY")
+signing {
+    setRequired { signingKey.isPresent }
+    if (signingKey.isPresent) {
+        useInMemoryPgpKeys(signingKey.get(), providers.environmentVariable("SIGNING_PASSWORD").orNull ?: "")
+    }
+    sign(publishing.publications["maven"])
 }
 
 tasks.withType<JavaCompile>().configureEach {
     options.release = 11
     options.encoding = "UTF-8"
+}
+
+tasks.withType<Javadoc>().configureEach {
+    (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:none", "-quiet")
 }
 
 val chicoryCompilerCli: Configuration by configurations.creating {
