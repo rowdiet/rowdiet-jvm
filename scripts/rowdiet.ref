@@ -1,3 +1,4 @@
-# rowdiet (Rust repo) ref that CI builds the wasm modules from. Bump deliberately when adopting
-# upstream changes; local development floats on the ROWDIET_REPO checkout instead.
-b09d114a94716780dba81825ce34e6f8a0c9d12f
+# rowdiet release tag whose official wasm assets CI downloads and verifies (sha256sum -c against
+# the release SHA256SUMS) — byte-exact to the release. Bump deliberately when adopting upstream
+# changes; local development can still float on a ROWDIET_REPO source checkout instead.
+v0.1.2

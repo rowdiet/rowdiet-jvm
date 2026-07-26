@@ -3,9 +3,9 @@
 #   ROWDIET_RELEASE_TAG set  -> download the official wasm from the rowdiet GitHub release and
 #                               verify it against SHA256SUMS (byte-exact, no toolchain needed).
 #   ROWDIET_RELEASE_TAG unset -> build from source in ROWDIET_REPO (pure Rust, no C toolchain).
-# ROWDIET_RELEASE_REPO overrides the release repo (default rowdiet/rowdiet). Note: the sqlparser
-# variant first ships as a release asset from the rowdiet tag AFTER v0.1.0; until then, download
-# mode has no sqlparser asset and you must build from source. The staged .wasm stays out of git.
+# ROWDIET_RELEASE_REPO overrides the release repo (default rowdiet/rowdiet). The sqlparser release
+# asset ships from rowdiet v0.1.1 onward (v0.1.0 shipped pg-exact only). The staged .wasm stays out
+# of git.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="$HERE/../core/wasm/rowdiet_wasm.wasm"

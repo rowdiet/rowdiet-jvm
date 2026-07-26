@@ -13,9 +13,10 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The wasm ABI host: one fresh instance per call (~100 ms), which keeps calls isolated and
- * thread-safe. Modules are wasip1 reactors precompiled to JVM classes at build time — the
- * backend supplies the machine factory, so no interpreter path and no runtime compiler.
+ * The wasm ABI host: one fresh instance per call (~2 ms; the WasmModule is a cached singleton
+ * with a ~150 ms one-time class-load warmup), which keeps calls isolated and thread-safe. Modules
+ * are wasip1 reactors precompiled to JVM classes at build time — the backend supplies the machine
+ * factory, so no interpreter path and no runtime compiler.
  */
 public final class WasmLint {
     private WasmLint() {
