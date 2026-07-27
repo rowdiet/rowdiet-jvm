@@ -327,4 +327,15 @@ class RowdietPluginFunctionalTest {
         assertTrue(second.output.contains("Reusing configuration cache."))
         assertEquals(TaskOutcome.UP_TO_DATE, second.task(":rowdietCheck")?.outcome)
     }
+
+    @Test
+    fun `rowdietBaseline is configuration-cache compatible`() {
+        writeProject("")
+        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        val first = runner("rowdietBaseline", "--configuration-cache").build()
+        assertEquals(TaskOutcome.SUCCESS, first.task(":rowdietBaseline")?.outcome)
+        assertTrue(File(projectDir, "rowdiet-baseline.json").exists())
+        val second = runner("rowdietBaseline", "--configuration-cache").build()
+        assertTrue(second.output.contains("Reusing configuration cache."))
+    }
 }

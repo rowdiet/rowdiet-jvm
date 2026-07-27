@@ -1,4 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.plugin.compatibility.compatibility
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -7,7 +9,7 @@ plugins {
 }
 
 group = "dev.rowdiet"
-version = "0.1.0"
+version = "0.1.1"
 
 kotlin {
     compilerOptions {
@@ -36,6 +38,32 @@ gradlePlugin {
             description = "Gates avoidable alignment padding (column-tetris) in Postgres migration DDL, " +
                 "with a freeze-known-debt baseline for brownfield adoption."
             tags = listOf("postgres", "migration", "flyway", "linter", "database", "alignment")
+            compatibility {
+                features {
+                    configurationCache = true
+                }
+            }
+        }
+    }
+}
+
+publishing {
+    publications {
+        withType<MavenPublication>().configureEach {
+            pom {
+                licenses {
+                    license {
+                        name = "MIT License"
+                        url = "https://opensource.org/licenses/MIT"
+                        distribution = "repo"
+                    }
+                    license {
+                        name = "Apache License 2.0"
+                        url = "https://www.apache.org/licenses/LICENSE-2.0"
+                        distribution = "repo"
+                    }
+                }
+            }
         }
     }
 }
