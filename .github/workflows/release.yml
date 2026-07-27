@@ -1,0 +1,82 @@
+# rowdiet-jvm release — builds the signed Central bundle in CI (byte-exact release wasm) and uploads
+# it to the Central Portal as a USER_MANAGED deployment: Central validates it and then WAITS, so the
+# final "Publish" (which makes the release permanent + immutable) stays a human click in the Portal.
+#
+# Secrets (GitHub-encrypted; never in the repo, the transcript, or logs — masked automatically):
+#   SIGNING_KEY   - ASCII-armored PGP secret key (the dev.rowdiet release-signing key; unprotected,
+#                   so no SIGNING_PASSWORD). Set with:
+#                     gpg --armor --export-secret-keys C564D5FDDB1257D8 | gh secret set SIGNING_KEY
+#   CENTRAL_TOKEN - base64("<portal-user>:<portal-pass>") from a central.sonatype.com user token.
+#
+# rowdiet/rowdiet is public, so the wasm download works on the default GITHUB_TOKEN.
+# Dispatch-only for now; enable the tag trigger at/after the public flip.
+name: release
+
+on:
+  workflow_dispatch:
+  # POST-FLIP: fire automatically on release tags.
+  # push:
+  #   tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the pinned rowdiet release tag
+        id: rowdiet
+        run: echo "tag=$(grep -v '^#' scripts/rowdiet.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Stage the wasm modules from the pinned release (download + sha256 verify)
+        env:
+          ROWDIET_RELEASE_TAG: ${{ steps.rowdiet.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/fetch-wasm.sh
+          ./scripts/fetch-wasm-pgexact.sh
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Stage the signed Central bundle
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: ./gradlew stageForCentral
+
+      - name: Zip the bundle (maven layout at zip root)
+        run: ( cd build/staging-deploy && zip -qr "$GITHUB_WORKSPACE/central-bundle.zip" . )
+
+      - name: Archive the bundle as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: central-bundle
+          path: central-bundle.zip
+          if-no-files-found: error
+
+      - name: Upload to Central Portal (USER_MANAGED — validates, then waits for your Publish click)
+        env:
+          CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o upload.out -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $CENTRAL_TOKEN" \
+            -F bundle=@central-bundle.zip \
+            "https://central.sonatype.com/api/v1/publisher/upload?name=rowdiet-jvm&publishingType=USER_MANAGED")
+          echo "HTTP $code"; cat upload.out; echo
+          if [ "$code" != "201" ] && [ "$code" != "200" ]; then
+            echo "::error::Central upload failed (HTTP $code)"; exit 1
+          fi
+          echo "::notice::Deployment created. Review + Publish at https://central.sonatype.com/publishing/deployments"
