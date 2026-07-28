@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "dev.rowdiet"
-version = "0.1.0"
+version = "0.1.1"
 
 base {
     archivesName = "rowdiet-maven-plugin"
