@@ -7,7 +7,8 @@ public enum GateVerdict {
     REGRESSION("regression"),
     GROWN_SINCE_BASELINE("grown_since_baseline"),
     MODIFIED_SINCE_BASELINE("modified_since_baseline"),
-    RATCHET_OPPORTUNITY("ratchet_opportunity");
+    RATCHET_OPPORTUNITY("ratchet_opportunity"),
+    INCOMPLETE("incomplete");
 
     private final String jsonName;
 
@@ -24,6 +25,7 @@ public enum GateVerdict {
                 return true;
             case PASS:
             case RATCHET_OPPORTUNITY:
+            case INCOMPLETE:
                 return false;
         }
         throw new IllegalStateException("unreachable");

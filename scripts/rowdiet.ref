@@ -1,4 +1,4 @@
 # rowdiet release tag whose official wasm assets CI downloads and verifies (sha256sum -c against
 # the release SHA256SUMS) — byte-exact to the release. Bump deliberately when adopting upstream
 # changes; local development can still float on a ROWDIET_REPO source checkout instead.
-v0.1.3
+v0.1.4
