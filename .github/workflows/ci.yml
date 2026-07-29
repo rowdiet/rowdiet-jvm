@@ -5,9 +5,8 @@
 # one-caller-inline cap that keeps sqlparser fully JVM-compilable).
 #
 # Design constraints (2026-07-24; switched to release-download mode 2026-07-26):
-# - Triggers are workflow_dispatch-only until the rowdiet-jvm public flip. rowdiet/rowdiet is
-#   PUBLIC, so the cross-repo release download works on the default GITHUB_TOKEN.
-#   PUBLIC-FLIP CHECKLIST: uncomment the push/pull_request triggers below.
+# - Triggers: push(main) + pull_request + workflow_dispatch (public-flipped 2026-07-28). rowdiet/rowdiet
+#   is PUBLIC, so the cross-repo release download works on the default GITHUB_TOKEN.
 # - The org pools private minutes until the flip: one ubuntu job (1x metering), hard timeout,
 #   Gradle caching via setup-gradle, concurrency-cancel for superseded runs.
 # - Staged .wasm binaries stay out of git: fetched at the tag pinned in scripts/rowdiet.ref via the
@@ -16,10 +15,9 @@ name: ci
 
 on:
   workflow_dispatch:
-  # PUBLIC-FLIP: enable these.
-  # push:
-  #   branches: [main]
-  # pull_request:
+  push:
+    branches: [main]
+  pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}

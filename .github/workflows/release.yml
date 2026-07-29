@@ -9,14 +9,13 @@
 #   CENTRAL_TOKEN - base64("<portal-user>:<portal-pass>") from a central.sonatype.com user token.
 #
 # rowdiet/rowdiet is public, so the wasm download works on the default GITHUB_TOKEN.
-# Dispatch-only for now; enable the tag trigger at/after the public flip.
+# Fires on v* tags + workflow_dispatch (tag trigger enabled 2026-07-28). USER_MANAGED keeps Publish manual.
 name: release
 
 on:
   workflow_dispatch:
-  # POST-FLIP: fire automatically on release tags.
-  # push:
-  #   tags: ['v*']
+  push:
+    tags: ['v*']
 
 concurrency:
   group: release-${{ github.ref }}
