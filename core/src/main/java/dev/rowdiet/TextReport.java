@@ -13,6 +13,10 @@ public final class TextReport {
     }
 
     public static String render(Analysis analysis) {
+        return render(analysis, false);
+    }
+
+    public static String render(Analysis analysis, boolean failOnDegraded) {
         StringBuilder out = new StringBuilder();
         Map<String, TableVerdict> verdicts = analysis.gate().map(GateResult::verdicts).orElse(Map.of());
         for (TableReport table : analysis.tables()) {
@@ -33,7 +37,7 @@ public final class TextReport {
                 .count();
         out.append(analysis.tables().size()).append(" table(s) analyzed — ").append(wasteful)
                 .append(" with avoidable waste, ").append(skipped).append(" statement(s) skipped\n");
-        analysis.gate().ifPresent(gate -> renderGateSummary(out, gate));
+        analysis.gate().ifPresent(gate -> renderGateSummary(out, gate, failOnDegraded));
         return out.toString();
     }
 
@@ -62,11 +66,14 @@ public final class TextReport {
         return String.join(", ", parts);
     }
 
-    private static void renderGateSummary(StringBuilder out, GateResult gate) {
+    private static void renderGateSummary(StringBuilder out, GateResult gate, boolean failOnDegraded) {
         if (gate.degraded()) {
             out.append("degraded: ").append(gate.skippedStatements()).append(" statement(s) skipped, ")
-                    .append(gate.incompleteTables())
-                    .append(" table(s) incomplete — enable failOnDegraded to gate on this\n");
+                    .append(gate.incompleteTables()).append(" table(s) incomplete");
+            if (!failOnDegraded) {
+                out.append(" — enable failOnDegraded to gate on this");
+            }
+            out.append('\n');
         }
         if (gate.exceeded()) {
             out.append("FAIL: ").append(failureParts(gate)).append('\n');

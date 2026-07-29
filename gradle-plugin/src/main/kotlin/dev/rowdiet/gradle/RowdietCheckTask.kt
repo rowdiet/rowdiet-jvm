@@ -128,13 +128,13 @@ abstract class RowdietCheckTask : DefaultTask() {
             }
         }
         if (analysis.gateExceeded()) {
-            logger.error(TextReport.render(analysis))
+            logger.error(TextReport.render(analysis, failOnDegraded.get()))
             val summary = analysis.gate()
                 .map(TextReport::failureParts)
                 .orElse("avoidable padding above the $gate B/row gate")
             throw VerificationException("rowdiet: $summary — full report: $report")
         }
-        logger.info(TextReport.render(analysis))
+        logger.info(TextReport.render(analysis, failOnDegraded.get()))
         val wasteful = analysis.tables().count { !it.ignored() && it.avoidableBytesPerRow() > 0 }
         logger.lifecycle(
             "rowdiet: {} table(s) analyzed, {} with avoidable waste (gate {} B/row{})",
