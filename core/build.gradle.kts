@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "dev.rowdiet"
-version = "0.1.1"
+version = "0.1.2"
 
 base {
     archivesName = "rowdiet-jvm"
