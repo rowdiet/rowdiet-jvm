@@ -150,6 +150,23 @@ class RowdietAnalyzeTest {
     }
 
     @Test
+    void degradedHintClauseTogglesWhileTheAggregateLineAlwaysShows() {
+        Analysis analysis = Rowdiet.analyzeSources(
+                List.of(new SqlSource("V1__tmpl.sql", "CREATE TABLE child_tmpl (LIKE never_seen_parent);")),
+                gated());
+        GateResult gate = analysis.gate().orElseThrow();
+        assertTrue(gate.degraded());
+        assertEquals(1, gate.incompleteTables());
+        String aggregate = "degraded: 0 statement(s) skipped, 1 table(s) incomplete";
+        String clause = " — enable failOnDegraded to gate on this";
+        String warn = TextReport.render(analysis, false);
+        String strict = TextReport.render(analysis, true);
+        assertTrue(warn.contains(aggregate + clause), warn);
+        assertTrue(strict.contains(aggregate), strict);
+        assertFalse(strict.contains(clause), strict);
+    }
+
+    @Test
     void analyzeSourcesUsesGivenNames() {
         Analysis analysis = Rowdiet.analyzeSources(
                 List.of(new SqlSource("inline.sql", "CREATE TABLE t (id bigint NOT NULL);")),
