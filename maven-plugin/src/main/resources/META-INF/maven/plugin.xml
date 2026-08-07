@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Hand-written descriptor: two mojos with flat parameters. Field injection resolves by name
-     against the (Abstract)RowdietMojo hierarchy; the real-mvn functional tests validate it. -->
+     against the (Abstract)RowdietMojo hierarchy; the real-mvn functional tests validate it.
+     @rowdietVersion@ is replaced at build time with the project version: maven rejects the plugin
+     when the descriptor version and the artifact version disagree. Maven's own ${...} expressions
+     below are left untouched, which is why the token uses @ delimiters. -->
 <plugin>
   <name>rowdiet-maven-plugin</name>
   <description>Postgres column-tetris linter: gates avoidable alignment padding in migration DDL.</description>
   <groupId>dev.rowdiet</groupId>
   <artifactId>rowdiet-maven-plugin</artifactId>
-  <version>0.1.2</version>
+  <version>@rowdietVersion@</version>
   <goalPrefix>rowdiet</goalPrefix>
   <isolatedRealm>false</isolatedRealm>
   <inheritedByDefault>true</inheritedByDefault>
