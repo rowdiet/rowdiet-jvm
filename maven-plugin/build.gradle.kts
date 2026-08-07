@@ -1,3 +1,5 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
 plugins {
     java
     `maven-publish`
@@ -9,6 +11,16 @@ version = "0.1.3"
 
 base {
     archivesName = "rowdiet-maven-plugin"
+}
+
+// maven rejects a plugin whose descriptor version differs from the artifact version, so the
+// hand-written descriptor carries a token instead of a literal that a release would have to remember
+tasks.processResources {
+    val descriptorVersion = version.toString()
+    inputs.property("descriptorVersion", descriptorVersion)
+    filesMatching("META-INF/maven/plugin.xml") {
+        filter<ReplaceTokens>("tokens" to mapOf("rowdietVersion" to descriptorVersion))
+    }
 }
 
 java {
