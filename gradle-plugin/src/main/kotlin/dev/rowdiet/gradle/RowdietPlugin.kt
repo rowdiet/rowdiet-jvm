@@ -21,7 +21,8 @@ class RowdietPlugin : Plugin<Project> {
         // V1__x.Sql analyzed but untracked, so a wasteful edit could stay UP-TO-DATE or NO-SOURCE
         // and pass silently.
         val migrationFilesView = extension.migrationDirs.asFileTree.matching { patterns ->
-            patterns.include { element -> Rowdiet.isMigrationFileName(element.name) }
+            // Gradle skips everything below a folder that does not match.
+            patterns.include { element -> element.isDirectory || Rowdiet.isMigrationFileName(element.name) }
             // Skip dot-prefixed entries so the fingerprint matches the engine's walk (which skips
             // .git, .backup/, .hidden.sql). Excludes stop descent into dot-directories too.
             patterns.exclude("**/.*", "**/.*/**")

@@ -135,6 +135,17 @@ class RowdietPluginFunctionalTest {
     }
 
     @Test
+    fun `migrations in subfolders are checked, and a new one runs the check again`() {
+        writeProject("")
+        write("src/main/resources/db/migration/2026/V1__init.sql", optimalSql)
+        val passing = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, passing.task(":rowdietCheck")?.outcome)
+        write("src/main/resources/db/migration/2027/V2__more.sql", wastefulSql)
+        val failing = runner("rowdietCheck").buildAndFail()
+        assertTrue(failing.output.contains("wasteful_layout (src/main/resources/db/migration/2027/V2__more.sql:1)"))
+    }
+
+    @Test
     fun `pg-exact backend is selectable and parses what sqlparser skips`() {
         writeProject("rowdiet { parser = \"pg-exact\" }")
         write(
