@@ -211,4 +211,14 @@ class RowdietAnalyzeTest {
         assertTrue(analysis.rawJson().contains("\"gate_exceeded\":false"));
         assertTrue(analysis.rawJson().contains("\"parser\":\"sqlparser\""));
     }
+
+    @Test
+    void partlyKnownTablesRenderAsNotAnalyzable() {
+        String ddl = "CREATE TABLE altered_in_do (a boolean, b bigint NOT NULL);\n"
+                + "DO $$ BEGIN ALTER TABLE altered_in_do ADD COLUMN c int; END $$;\n"
+                + "CREATE TABLE child (a boolean, b bigint NOT NULL) INHERITS (altered_in_do);";
+        String report = TextReport.render(Rowdiet.analyzeSources(List.of(new SqlSource("V1.sql", ddl)), gated()));
+        assertTrue(report.contains("◌ altered_in_do (V1.sql:1) — columns not fully known — not analyzable\n"), report);
+        assertTrue(report.contains("◌ child (V1.sql:3) — columns not fully known — not analyzable\n"), report);
+    }
 }

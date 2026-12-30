@@ -98,6 +98,14 @@ class GithubReportTest {
     }
 
     @Test
+    void summaryListsAPartlyKnownTableAsIncomplete() {
+        String ddl = "CREATE TABLE partly_known (a boolean, b bigint NOT NULL);\n"
+                + "DO $$ BEGIN ALTER TABLE partly_known ADD COLUMN c int; END $$;";
+        String summary = GithubReport.render(analyze("V1__init.sql", ddl, gated()), "", 10).summaryMarkdown();
+        assertTrue(summary.contains("| `partly_known` | incomplete | 0 | — | `V1__init.sql:1` |"), summary);
+    }
+
+    @Test
     void escapingMatchesTheToolkitRules() {
         assertEquals("a%25b%0Dc%0Ad", GithubReport.escapeData("a%b\rc\nd"));
         assertEquals("a%3Ab%2Cc%25d", GithubReport.escapeProperty("a:b,c%d"));

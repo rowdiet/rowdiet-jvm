@@ -107,6 +107,7 @@ public final class GithubReport {
             case PASS:
             case NEW_VIOLATION:
             case RATCHET_OPPORTUNITY:
+            case INCOMPLETE:
                 return "rowdiet";
         }
         throw new IllegalStateException("unreachable");
@@ -229,6 +230,8 @@ public final class GithubReport {
                 return "**modified since baseline**";
             case RATCHET_OPPORTUNITY:
                 return "ratchet opportunity";
+            case INCOMPLETE:
+                return "incomplete";
         }
         throw new IllegalStateException("unreachable");
     }
@@ -294,6 +297,8 @@ public final class GithubReport {
                 return "exact — fixed-width only";
             case ESTIMATE:
                 return "estimate — long-form varlena scenario";
+            case UNKNOWN:
+                return "unknown — columns not fully known";
         }
         throw new IllegalStateException("unreachable");
     }

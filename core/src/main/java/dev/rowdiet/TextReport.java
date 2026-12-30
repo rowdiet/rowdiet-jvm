@@ -99,9 +99,10 @@ public final class TextReport {
                     .append(") — ignored (rowdiet:ignore)\n");
             return;
         }
-        if (t.natts() == 0) {
-            out.append("◌ ").append(t.name()).append(" (").append(t.origin())
-                    .append(") — no modeled columns — not analyzable\n");
+        if (t.incomplete() || t.natts() == 0) {
+            out.append("◌ ").append(t.name()).append(" (").append(t.origin()).append(") — ")
+                    .append(t.natts() == 0 ? "no modeled columns" : "columns not fully known")
+                    .append(" — not analyzable\n");
             renderFlags(out, t);
             renderVerdict(out, t, verdict);
             return;
@@ -150,6 +151,7 @@ public final class TextReport {
                 return;
             case PASS:
             case NEW_VIOLATION:
+            case INCOMPLETE:
         }
     }
 
@@ -163,6 +165,8 @@ public final class TextReport {
                         + " B padding but footprint unchanged (MAXALIGN rounding) — nothing to gain";
             case ESTIMATE:
                 return t.current().padding() + " B scenario padding, none avoidable by reordering";
+            case UNKNOWN:
+                return "columns not fully known";
         }
         throw new IllegalStateException("unreachable");
     }
@@ -191,6 +195,8 @@ public final class TextReport {
                 return "exact — fixed-width only";
             case ESTIMATE:
                 return "estimate — long-form varlena scenario";
+            case UNKNOWN:
+                return "unknown — columns not fully known";
         }
         throw new IllegalStateException("unreachable");
     }
