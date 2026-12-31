@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-Needs rowdiet **v0.2.0**.
+Adopts rowdiet **v0.2.0**.
 
 - The check looks at what each migration adds: new tables, and the columns added to existing ones. `after = "133"`
   leaves out the migrations that have run already and replaces the baseline file.
