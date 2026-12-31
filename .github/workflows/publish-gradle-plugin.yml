@@ -46,7 +46,7 @@ jobs:
         run: |
           if [ "${{ inputs.mode }}" = "publish" ]; then
             echo "::notice::Real publish — first-time plugin id goes to Gradle for manual approval."
-            ./gradlew :gradle-plugin:publishPlugins
+            ./gradlew build :gradle-plugin:publishPlugins
           else
             echo "::notice::Validate-only — no upload."
             ./gradlew :gradle-plugin:publishPlugins --validate-only

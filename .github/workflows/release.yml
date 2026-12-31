@@ -40,7 +40,7 @@ jobs:
       - name: Stage the signed Central bundle
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-        run: ./gradlew stageForCentral
+        run: ./gradlew build stageForCentral
 
       - name: Zip the bundle (maven layout at zip root)
         run: ( cd build/staging-deploy && zip -qr "$GITHUB_WORKSPACE/central-bundle.zip" . )
