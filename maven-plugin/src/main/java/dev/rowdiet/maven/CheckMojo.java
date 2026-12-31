@@ -71,16 +71,14 @@ public final class CheckMojo extends AbstractMojo {
         }
         // One call for all lines, because a parallel build mixes the lines of its modules.
         String report = analysis.text().stripTrailing();
-        switch (analysis.status()) {
-            case CLEAN:
-                getLog().info(report);
-                return;
-            case WARNINGS:
-                getLog().warn(report);
-                return;
-            case FINDINGS:
-                getLog().error(report);
-                throw new MojoFailureException("rowdiet: some columns should move, see above");
+        if (analysis.status() == Analysis.Status.FINDINGS) {
+            getLog().error(report);
+            throw new MojoFailureException("rowdiet: some columns should move, see above");
+        }
+        if (analysis.status() == Analysis.Status.CLEAN) {
+            getLog().info(report);
+        } else {
+            getLog().warn(report);
         }
     }
 }
