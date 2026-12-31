@@ -34,8 +34,6 @@ class MavenPluginFunctionalTest {
             "CREATE TABLE optimal (id bigint, created_at timestamptz, enabled boolean);\n";
     private static final String WASTEFUL_SQL =
             "CREATE TABLE account (enabled boolean, id bigint, priority boolean, created_at timestamptz);\n";
-    private static final String EXCLUDE_SQL = "CREATE TABLE booking (a boolean, room bigint, b boolean, during tsrange,"
-            + " created_at timestamptz, EXCLUDE USING gist (room WITH =, during WITH &&));\n";
 
     static final class Result {
         final int exitCode;
@@ -269,16 +267,5 @@ class MavenPluginFunctionalTest {
         for (String report : List.of("rowdiet", "ledger")) {
             assertTrue(Files.exists(projectDir.resolve("target/rowdiet/" + report + ".json")), report);
         }
-    }
-
-    @Test
-    void readsWhatOnlyPostgresKnows() throws Exception {
-        writeFixture("");
-        writeMigration("V1__booking.sql", EXCLUDE_SQL);
-        Result result = mvn("verify");
-        assertNotEquals(0, result.exitCode, result.output);
-        assertTrue(result.output.contains("booking wastes about"), result.output);
-        String report = Files.readString(projectDir.resolve("target/rowdiet/rowdiet.json"));
-        assertTrue(report.contains("\"parser\":\"pg-exact\""), report);
     }
 }

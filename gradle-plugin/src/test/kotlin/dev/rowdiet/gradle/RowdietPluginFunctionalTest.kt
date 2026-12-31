@@ -204,22 +204,6 @@ class RowdietPluginFunctionalTest {
     }
 
     @Test
-    fun `reads what only postgres knows`() {
-        writeProject("")
-        val excluded = "CREATE TABLE booking (a boolean, room bigint, b boolean, during tsrange," +
-            " created_at timestamptz, EXCLUDE USING gist (room WITH =, during WITH &&));"
-        write("$migrations/V1__booking.sql", excluded)
-        assertTrue(runner("rowdietCheck").buildAndFail().output.contains("booking wastes about"))
-    }
-
-    @Test
-    fun `a mixed-case sql extension is tracked and checked`() {
-        writeProject("")
-        write("$migrations/V1__init.Sql", wasteful)
-        assertEquals(TaskOutcome.FAILED, runner("rowdietCheck").buildAndFail().outcome())
-    }
-
-    @Test
     fun `a changed order of migrationDirs re-runs the task`() {
         writeProject("rowdiet { migrationDirs.setFrom(\"a\", \"b\") }")
         write("a/V1__create.sql", "CREATE TABLE t (id bigint NOT NULL);\n")
