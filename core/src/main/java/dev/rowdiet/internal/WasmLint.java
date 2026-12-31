@@ -36,6 +36,7 @@ public final class WasmLint {
                     ? (RowdietException) e.getCause()
                     : new RowdietException("rowdiet failed: " + e.getCause(), e.getCause());
         } catch (InterruptedException e) {
+            call.cancel(true);
             Thread.currentThread().interrupt();
             throw new RowdietException("rowdiet was interrupted", e);
         }
