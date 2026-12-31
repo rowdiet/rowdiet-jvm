@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fix (Gradle):** `rowdietCheck` sees migrations in subfolders such as `db/migration/2026`. When all of them lie in
+  subfolders, it checked nothing and passed. Their old findings show now, so run `./gradlew rowdietBaseline` after the
+  upgrade.
+
 ## 0.1.2
 
 Adopts rowdiet engine **v0.1.4**.
