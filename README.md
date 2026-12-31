@@ -133,12 +133,12 @@ assertion fails.
 ## Build
 
 ```sh
-ROWDIET_RELEASE_TAG=v0.2.0 ./scripts/fetch-wasm.sh   # downloads the module of a release
 ./gradlew build
+./gradlew build -Prowdiet.module=rowdiet_wasm.wasm   # with a module that is not released yet
 ```
 
-The download needs the GitHub CLI (`gh`). Without `ROWDIET_RELEASE_TAG` the script builds the module from a
-checkout of rowdiet (`ROWDIET_REPO`). CI uses the release in `scripts/rowdiet.ref`.
+`gradle/libs.versions.toml` names the release of rowdiet. Gradle downloads its module. The recipe for a module of your
+own is in [wasm/README.md](https://github.com/rowdiet/rowdiet/blob/main/wasm/README.md) there.
 
 ## License
 

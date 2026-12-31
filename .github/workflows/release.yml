@@ -1,6 +1,6 @@
-# rowdiet-jvm release — builds the signed Central bundle in CI (byte-exact release wasm) and uploads
-# it to the Central Portal as a USER_MANAGED deployment: Central validates it and then WAITS, so the
-# final "Publish" (which makes the release permanent + immutable) stays a human click in the Portal.
+# Builds the signed Central bundle and uploads it to the Central Portal as a USER_MANAGED deployment:
+# Central validates it and then WAITS, so the final "Publish" (which makes the release permanent +
+# immutable) stays a human click in the Portal.
 #
 # Secrets (GitHub-encrypted; never in the repo, the transcript, or logs — masked automatically):
 #   SIGNING_KEY   - ASCII-armored PGP secret key (the dev.rowdiet release-signing key; unprotected,
@@ -8,7 +8,6 @@
 #                     gpg --armor --export-secret-keys C564D5FDDB1257D8 | gh secret set SIGNING_KEY
 #   CENTRAL_TOKEN - base64("<portal-user>:<portal-pass>") from a central.sonatype.com user token.
 #
-# rowdiet/rowdiet is public, so the wasm download works on the default GITHUB_TOKEN.
 # Fires on v* tags + workflow_dispatch (tag trigger enabled 2026-07-28). USER_MANAGED keeps Publish manual.
 name: release
 
@@ -30,16 +29,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-
-      - name: Read the pinned rowdiet release tag
-        id: rowdiet
-        run: echo "tag=$(grep -v '^#' scripts/rowdiet.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Stage the wasm module from the pinned release (download + sha256 verify)
-        env:
-          ROWDIET_RELEASE_TAG: ${{ steps.rowdiet.outputs.tag }}
-          GH_TOKEN: ${{ github.token }}
-        run: ./scripts/fetch-wasm.sh
 
       - uses: actions/setup-java@v5
         with:
