@@ -23,7 +23,13 @@ class MigrationFilesTest {
     }
 
     private static List<String> read(Path root, Path... dirs) {
-        return MigrationFiles.read(root, List.of(dirs)).stream().map(SqlSource::name).collect(Collectors.toList());
+        return read(root, null, dirs);
+    }
+
+    private static List<String> read(Path root, String githubWorkspace, Path... dirs) {
+        return MigrationFiles.read(List.of(dirs), root, githubWorkspace).stream()
+                .map(SqlSource::name)
+                .collect(Collectors.toList());
     }
 
     private static void touch(Path file) throws IOException {
@@ -65,6 +71,15 @@ class MigrationFilesTest {
         touch(elsewhere.resolve("V2.sql"));
         String outside = elsewhere.resolve("V2.sql").toString().replace('\\', '/');
         assertEquals(List.of("app/db/V1.sql", outside), read(root, root.resolve("app/db"), elsewhere));
+    }
+
+    @Test
+    void namesStartAtTheCheckoutInGithubActions(@TempDir Path checkout, @TempDir Path elsewhere) throws IOException {
+        Path project = checkout.resolve("services/app");
+        touch(project.resolve("db/V1.sql"));
+        assertEquals(List.of("services/app/db/V1.sql"), read(project, checkout.toString(), project.resolve("db")));
+        assertEquals(List.of("db/V1.sql"), read(project, elsewhere.toString(), project.resolve("db")));
+        assertEquals(List.of("db/V1.sql"), read(project, "", project.resolve("db")));
     }
 
     @Test

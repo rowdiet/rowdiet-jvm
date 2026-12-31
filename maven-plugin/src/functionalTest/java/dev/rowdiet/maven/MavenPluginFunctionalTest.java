@@ -227,17 +227,16 @@ class MavenPluginFunctionalTest {
         write("db/changes/V1__init.sql", OPTIMAL_SQL);
         write("app/db/changes/V1__init.sql", "CREATE TABLE t (a boolean, v embedding, b boolean, w embedding);\n");
         write("ledger/db/changes/V3__broken.sql", "CREATE TABLE broken (id bigint,;\n");
-        Result result = mvn("verify", "-fae");
+        String checkout = projectDir.getParent().toString();
+        Result result = mvn(Map.of("GITHUB_ACTIONS", "false", "GITHUB_WORKSPACE", checkout), "verify", "-fae");
         assertNotEquals(0, result.exitCode, result.output);
         assertTrue(result.output.contains("[ERROR] app/db/changes/V1__init.sql:1: t wastes about"), result.output);
         assertTrue(result.output.contains("\n    fix: move b above v\n"), result.output);
         assertTrue(result.output.contains(
                 "[WARNING] ledger/db/changes/V3__broken.sql:1: warning: table broken is not checked"), result.output);
         assertTrue(result.output.contains("leave them out: <after>3</after>\n"), result.output);
-        Map<String, String> inActions =
-                Map.of("GITHUB_ACTIONS", "true", "GITHUB_WORKSPACE", projectDir.getParent().toString());
         String app = projectDir.getFileName() + "/app/db/changes/V1__init.sql";
-        Result annotated = mvn(inActions, "verify", "-fae");
+        Result annotated = mvn(Map.of("GITHUB_ACTIONS", "true", "GITHUB_WORKSPACE", checkout), "verify", "-fae");
         assertTrue(annotated.output.contains("\n::error file=" + app + ",line=1,title=rowdiet::"), annotated.output);
     }
 

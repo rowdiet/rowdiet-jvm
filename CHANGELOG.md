@@ -21,9 +21,10 @@ Needs rowdiet **v0.2.0**.
   later, as before.
 - Gradle: the plugin brings the tasks `check`, `build`, `assemble` and `clean`. A script that registers one of them
   has to use `tasks.named` instead.
-- Library: `Analysis.findings()` replaces the table, gate and note classes. `text()` and `github()` hold the reports.
-  `RowdietAssert` also fails when rowdiet cannot read a table. `RowdietBackend` and the methods that only the plugins
-  need are gone, and so is `rowdietVersion()`. `rawJson()` holds the version.
+- Library: `Analysis.status()` replaces the table, gate and note classes. `text()` holds the report, `githubCommands()`
+  the annotations and `json()` everything else, with the version. `RowdietConfig.defaults()` replaces the builder, and
+  `after` and `assumeTypes` set its two options. `RowdietAssert` also fails when rowdiet cannot read a table.
+  `RowdietBackend` and the methods that only the plugins need are gone, and so is `rowdietVersion()`.
 
 Fixed:
 

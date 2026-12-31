@@ -31,7 +31,7 @@ class RowdietAssertTest {
                         + " (https://rowdiet.dev). Reordering is free until the migration has run in production.\n"
                         + "To keep an order, add a comment to the statement: -- rowdiet:ignore <reason>\n"
                         + "If these migrations have run in production already, leave them out:"
-                        + " RowdietConfig.builder().after(\"1\")\n",
+                        + " RowdietConfig.defaults().after(\"1\")\n",
                 error.getMessage());
     }
 
@@ -45,15 +45,15 @@ class RowdietAssertTest {
         assertTrue(
                 error.getMessage().endsWith("\nTo accept a warning, add a comment to the statement:"
                         + " -- rowdiet:ignore <reason>\nIf these migrations have run in production already,"
-                        + " leave them out: RowdietConfig.builder().after(\"1\")\n"),
+                        + " leave them out: RowdietConfig.defaults().after(\"1\")\n"),
                 error.getMessage());
         Files.writeString(dir.resolve("V2.sql"), "CREATE TABLE optimal (id bigint);");
-        RowdietAssert.noAvoidablePadding(RowdietConfig.builder().after("1").build(), dir);
+        RowdietAssert.noAvoidablePadding(RowdietConfig.defaults().after("1"), dir);
     }
 
     @Test
     void takesOptions() {
         RowdietAssert.noAvoidablePadding(
-                RowdietConfig.builder().after("1").build(), FIXTURES.resolve("wasteful"));
+                RowdietConfig.defaults().after("1"), FIXTURES.resolve("wasteful"));
     }
 }

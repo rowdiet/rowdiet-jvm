@@ -11,13 +11,11 @@ import run.endive.runtime.Instance;
 import run.endive.wasi.WasiOptions;
 import run.endive.wasi.WasiPreview1;
 import run.endive.wasm.WasmEngineException;
-import run.endive.wasm.WasmModule;
-import run.endive.wasm.types.ExportSection;
 
 /**
- * The wasm ABI host: one fresh instance per call (less than 1 ms; the WasmModule is a cached singleton
- * with a ~150 ms one-time class-load warmup), which keeps calls isolated and thread-safe. The module
- * is a wasip1 reactor, precompiled to JVM classes at build time.
+ * The host of the wasm module, which is a wasip1 reactor, compiled to JVM classes at build time. Each call gets a fresh
+ * instance, which keeps the calls isolated and thread-safe. The first call loads the classes in about 150 ms, and
+ * later ones need less than 1 ms for the instance.
  */
 public final class WasmLint {
     /** The parser calls itself for each nested part of a statement, and the thread of a caller may have only 1 MB. */
@@ -47,42 +45,21 @@ public final class WasmLint {
         ByteArrayOutputStream moduleOutput = new ByteArrayOutputStream();
         WasiOptions options = WasiOptions.builder().withStdout(moduleOutput).withStderr(moduleOutput).build();
         try (WasiPreview1 wasi = WasiPreview1.builder().withOptions(options).build()) {
-            WasmModule module = RowdietModule.load();
-            Instance instance = Instance.builder(module)
+            Instance instance = Instance.builder(RowdietModule.load())
                     .withImportValues(ImportValues.builder().addFunction(wasi.toHostFunctions()).build())
                     .withMachineFactory(RowdietModule::create)
                     .withStart(false)
                     .build();
-            callInitializeIfExported(instance, module);
+            instance.export("_initialize").apply();
             long inPtr = instance.export("rowdiet_alloc").apply(input.length)[0];
             instance.memory().write((int) inPtr, input);
             long packed = instance.export("rowdiet_lint").apply(inPtr, input.length)[0];
             int outPtr = (int) (packed >>> 32);
             int outLen = (int) packed;
-            byte[] output = instance.memory().readBytes(outPtr, outLen);
-            instance.export("rowdiet_free").apply(inPtr, input.length);
-            instance.export("rowdiet_free").apply(outPtr, outLen);
-            return new String(output, StandardCharsets.UTF_8);
+            return new String(instance.memory().readBytes(outPtr, outLen), StandardCharsets.UTF_8);
         } catch (WasmEngineException e) {
-            throw new RowdietException(trapMessage(e, moduleOutput), e);
+            String printed = moduleOutput.toString(StandardCharsets.UTF_8);
+            throw new RowdietException("rowdiet wasm module failed: " + e.getMessage() + "\n" + printed, e);
         }
-    }
-
-    private static void callInitializeIfExported(Instance instance, WasmModule module) {
-        ExportSection exports = module.exportSection();
-        for (int i = 0; i < exports.exportCount(); i++) {
-            if ("_initialize".equals(exports.getExport(i).name())) {
-                instance.export("_initialize").apply();
-                return;
-            }
-        }
-    }
-
-    private static String trapMessage(WasmEngineException e, ByteArrayOutputStream moduleOutput) {
-        StringBuilder message = new StringBuilder("rowdiet wasm module failed: ").append(e.getMessage());
-        if (moduleOutput.size() > 0) {
-            message.append("\nmodule output:\n").append(new String(moduleOutput.toByteArray(), StandardCharsets.UTF_8));
-        }
-        return message.toString();
     }
 }

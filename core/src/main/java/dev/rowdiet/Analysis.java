@@ -1,36 +1,48 @@
 package dev.rowdiet;
 
 import java.util.List;
-import java.util.Optional;
-import java.util.function.UnaryOperator;
+import java.util.Locale;
+import java.util.stream.Collectors;
 
 /** The result of one run. */
 public final class Analysis {
-    private final List<Finding> findings;
-    private final String cleanAfter;
+    /** How the check ended. */
+    public enum Status {
+        /** All is well. */
+        CLEAN,
+        /** Nothing to change, but rowdiet cannot read a table or does not know a type. */
+        WARNINGS,
+        /** Some columns should move. */
+        FINDINGS
+    }
+
+    private final Status status;
     private final String text;
-    private final String github;
-    private final String rawJson;
+    private final List<String> githubCommands;
+    private final String json;
 
-    Analysis(List<Finding> findings, String cleanAfter, String text, String github, String rawJson) {
-        this.findings = List.copyOf(findings);
-        this.cleanAfter = cleanAfter;
+    private Analysis(Status status, String text, List<String> githubCommands, String json) {
+        this.status = status;
         this.text = text;
-        this.github = github;
-        this.rawJson = rawJson;
+        this.githubCommands = githubCommands;
+        this.json = json;
     }
 
-    /** The column orders to change, in file order. Empty means that all is well. */
-    public List<Finding> findings() {
-        return findings;
+    /** Reads the module's output; throws {@link RowdietException} when it holds an error. */
+    static Analysis of(String output) {
+        String[] parts = output.split("\0");
+        if (parts[0].equals("error")) {
+            throw new RowdietException("rowdiet: " + parts[1]);
+        }
+        return new Analysis(
+                Status.valueOf(parts[0].toUpperCase(Locale.ROOT)),
+                parts[1],
+                parts[2].lines().collect(Collectors.toUnmodifiableList()),
+                parts[3]);
     }
 
-    /**
-     * The newest version with a finding or a warning. A check after it has none of them. Empty when they have no
-     * versions, or when two folders use the same version.
-     */
-    public Optional<String> cleanAfter() {
-        return Optional.ofNullable(cleanAfter);
+    public Status status() {
+        return status;
     }
 
     /** The report for a log: findings and warnings, or one line {@code ok: ...} when there are none. */
@@ -38,30 +50,13 @@ public final class Analysis {
         return text;
     }
 
-    /** Whether there is neither a finding nor a warning. */
-    public boolean clean() {
-        return findings.isEmpty() && text.lines().count() == 1;
+    /** A workflow command for each finding and warning, which GitHub shows next to the migration. */
+    public List<String> githubCommands() {
+        return githubCommands;
     }
 
-    /**
-     * The same report. It ends with the way to leave out the migrations that have run already:
-     * {@code afterSetting} spells {@link RowdietConfig#after()} for a version.
-     */
-    public String text(UnaryOperator<String> afterSetting) {
-        if (cleanAfter == null) {
-            return text;
-        }
-        return text + "If these migrations have run in production already, leave them out: "
-                + afterSetting.apply(cleanAfter) + "\n";
-    }
-
-    /** The same report with a workflow command for each finding, which GitHub shows next to the migration. */
-    public String github() {
-        return github;
-    }
-
-    /** The module's output, unmodified. It also holds the version of the module and describes every table. */
-    public String rawJson() {
-        return rawJson;
+    /** Everything that rowdiet knows, the same as {@code rowdiet --format json}. */
+    public String json() {
+        return json;
     }
 }

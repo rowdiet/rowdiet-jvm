@@ -94,13 +94,13 @@ token.
 @Test
 void migrationsWasteNoSpace() {
     RowdietAssert.noAvoidablePadding(
-            RowdietConfig.builder().after("133").build(), Path.of("src/main/resources/db/migration"));
+            RowdietConfig.defaults().after("133"), Path.of("src/main/resources/db/migration"));
 }
 ```
 
 A passing test hides warnings, so this one also fails when rowdiet cannot read a table or does not know a
 type. To accept a warning, add `-- rowdiet:ignore <reason>` to the statement, or describe the type with
-`assumeType`. `Rowdiet.analyze` returns the findings as objects.
+`assumeTypes`.
 
 If your migrations are not in the resources, Gradle does not know that the test reads them, and skips it after
 a change. Name the folder in the build script: `tasks.test { inputs.dir("db/migration") }`.

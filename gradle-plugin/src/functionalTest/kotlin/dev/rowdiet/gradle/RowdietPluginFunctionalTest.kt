@@ -273,7 +273,9 @@ class RowdietPluginFunctionalTest {
         val command = "::error file=$path,line=1,title=rowdiet::$path:1: account wastes about 8 bytes per row%0A" +
             "    fix: move priority above id%0A"
         assertEquals(1, result.output.lines().count { it.startsWith(command) }, result.output)
-        val outside = runner("rowdietCheck", dir = "services/app").buildAndFail()
+        val outside = runner("rowdietCheck", environment = environment - "GITHUB_ACTIONS", dir = "services/app")
+            .buildAndFail()
+        assertTrue(outside.output.contains("\n> $migrations/V1__init.sql:1: account wastes"), outside.output)
         assertFalse(outside.output.contains("::error"), outside.output)
     }
 

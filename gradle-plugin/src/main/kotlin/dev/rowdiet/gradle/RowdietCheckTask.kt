@@ -1,8 +1,8 @@
 package dev.rowdiet.gradle
 
+import dev.rowdiet.Analysis
 import dev.rowdiet.Rowdiet
 import dev.rowdiet.RowdietConfig
-import dev.rowdiet.internal.GithubActions
 import dev.rowdiet.internal.MigrationFiles
 import java.io.File
 import javax.inject.Inject
@@ -94,30 +94,25 @@ abstract class RowdietCheckTask : DefaultTask() {
             return
         }
         val inActions = environment("GITHUB_ACTIONS") == "true"
-        val root = rootDirectory.toPath()
-        val sources = MigrationFiles.read(
-            if (inActions) GithubActions.checkoutRoot(root, environment("GITHUB_WORKSPACE")) else root,
-            dirs,
+        val checkout = if (inActions) environment("GITHUB_WORKSPACE") else null
+        val analysis = Rowdiet.analyzeSources(
+            MigrationFiles.read(dirs, rootDirectory.toPath(), checkout),
+            RowdietConfig.defaults().after(after.orNull).assumeTypes(assumeTypes.get()),
+            if (name == RowdietPlugin.TASK_NAME) "rowdiet { after = \"{}\" }" else "after = \"{}\" in the task $name",
         )
-        val builder = RowdietConfig.builder().assumeTypes(assumeTypes.get())
-        after.orNull?.let(builder::after)
-        val analysis = Rowdiet.analyzeSources(sources, builder.build())
-        report.writeText(analysis.rawJson())
+        report.writeText(analysis.json())
         if (inActions) {
-            GithubActions.commands(analysis).forEach { logger.quiet(it) }
+            analysis.githubCommands().forEach { logger.quiet(it) }
         }
-        val text = analysis.text {
-            if (name == RowdietPlugin.TASK_NAME) "rowdiet { after = \"$it\" }" else "after = \"$it\" in the task $name"
-        }.trimEnd()
-        if (analysis.findings().isNotEmpty()) {
-            throw VerificationException(text)
+        val text = analysis.text().trimEnd()
+        when (analysis.status()) {
+            Analysis.Status.FINDINGS -> throw VerificationException(text)
+            Analysis.Status.CLEAN -> logger.info(text)
+            Analysis.Status.WARNINGS -> {
+                warned().createNewFile()
+                logger.log(if (inActions) LogLevel.INFO else LogLevel.WARN, text)
+            }
         }
-        if (analysis.clean()) {
-            logger.info(text)
-            return
-        }
-        warned().createNewFile()
-        logger.log(if (inActions) LogLevel.INFO else LogLevel.WARN, text)
     }
 
     /** Exists after a run with warnings. Such a run is not up to date, so the warnings stay visible. */

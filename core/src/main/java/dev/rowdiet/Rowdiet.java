@@ -1,6 +1,5 @@
 package dev.rowdiet;
 
-import dev.rowdiet.internal.InputJson;
 import dev.rowdiet.internal.MigrationFiles;
 import dev.rowdiet.internal.WasmLint;
 import java.nio.file.Path;
@@ -15,17 +14,12 @@ public final class Rowdiet {
     private Rowdiet() {
     }
 
-    /** Checks one migration directory with {@link RowdietConfig#defaults()}. */
-    public static Analysis analyze(Path migrationDir) {
-        return analyze(List.of(migrationDir), RowdietConfig.defaults());
-    }
-
     /**
      * Checks the {@code *.sql} files in and below these directories. All of them form one sequence of versions. A
      * directory without any is an error, because a wrong path would otherwise pass forever.
      */
     public static Analysis analyze(List<Path> migrationDirs, RowdietConfig config) {
-        return analyzeSources(MigrationFiles.read(Paths.get(""), migrationDirs), config);
+        return analyzeSources(MigrationFiles.read(migrationDirs, Paths.get(""), null), config);
     }
 
     /**
@@ -33,6 +27,14 @@ public final class Rowdiet {
      * others behind them in the given order.
      */
     public static Analysis analyzeSources(List<SqlSource> sources, RowdietConfig config) {
-        return AnalysisJson.parse(WasmLint.lint(InputJson.build(sources, config)));
+        return analyzeSources(sources, config, "RowdietConfig.defaults().after(\"{}\")");
+    }
+
+    /**
+     * The same check for a build plugin. {@code afterSetting} is how its users write {@link RowdietConfig#after}, with
+     * {@code {}} for the version. The report shows it.
+     */
+    public static Analysis analyzeSources(List<SqlSource> sources, RowdietConfig config, String afterSetting) {
+        return Analysis.of(WasmLint.lint(InputJson.build(sources, config, afterSetting)));
     }
 }

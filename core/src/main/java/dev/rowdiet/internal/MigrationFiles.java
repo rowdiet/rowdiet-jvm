@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -22,13 +23,18 @@ public final class MigrationFiles {
 
     /**
      * The files in and below these folders, each one once. Their names start at {@code root}, and those that lie
-     * elsewhere keep the path as given.
+     * elsewhere keep the path as given. GitHub finds a file by its path in the checkout, so there the names start at
+     * {@code githubWorkspace}, unless it is null, empty or somewhere else.
      */
-    public static List<SqlSource> read(Path root, List<Path> dirs) {
+    public static List<SqlSource> read(List<Path> dirs, Path root, String githubWorkspace) {
         if (dirs.isEmpty()) {
             throw new RowdietException("no migration directory is given");
         }
         Path canonicalRoot = canonical(root);
+        if (githubWorkspace != null && !githubWorkspace.isEmpty()) {
+            Path checkout = canonical(Paths.get(githubWorkspace));
+            canonicalRoot = canonicalRoot.startsWith(checkout) ? checkout : canonicalRoot;
+        }
         Set<Path> seen = new HashSet<>();
         List<SqlSource> sources = new ArrayList<>();
         for (Path dir : dirs) {
