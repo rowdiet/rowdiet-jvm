@@ -22,7 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** Real mvn invocations against fixture poms resolving the plugin from the build-local repo. */
 class MavenPluginFunctionalTest {
     private static final String VERSION = System.getProperty("rowdiet.version");
-    private static final String REPO = System.getProperty("rowdiet.functionalRepo");
+    private static final String REPO = System.getProperty("rowdiet.repository");
 
     @TempDir
     static Path sharedLocalRepo;

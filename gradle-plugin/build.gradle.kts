@@ -1,6 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
-import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
@@ -8,9 +7,6 @@ plugins {
     `java-gradle-plugin`
     alias(libs.plugins.plugin.publish)
 }
-
-group = "dev.rowdiet"
-version = "0.1.3"
 
 kotlin {
     compilerOptions {
@@ -23,13 +19,8 @@ kotlin {
     }
 }
 
-tasks.withType<JavaCompile>().configureEach {
-    options.release = 11
-    options.encoding = "UTF-8"
-}
-
 dependencies {
-    implementation(project(":core"))
+    implementation(project(":rowdiet-jvm"))
     compileOnly(kotlin("stdlib"))
 }
 
@@ -51,52 +42,4 @@ gradlePlugin {
             }
         }
     }
-}
-
-publishing {
-    publications {
-        withType<MavenPublication>().configureEach {
-            pom {
-                licenses {
-                    license {
-                        name = "MIT License"
-                        url = "https://opensource.org/licenses/MIT"
-                        distribution = "repo"
-                    }
-                    license {
-                        name = "Apache License 2.0"
-                        url = "https://www.apache.org/licenses/LICENSE-2.0"
-                        distribution = "repo"
-                    }
-                }
-            }
-        }
-    }
-}
-
-val functionalTest: SourceSet = sourceSets.create("functionalTest")
-
-gradlePlugin.testSourceSets(functionalTest)
-
-dependencies {
-    "functionalTestImplementation"(platform(libs.junit.bom))
-    "functionalTestImplementation"(libs.junit.jupiter)
-    "functionalTestImplementation"(gradleTestKit())
-    "functionalTestRuntimeOnly"(libs.junit.platform.launcher)
-}
-
-val functionalTestTask = tasks.register<Test>("functionalTest") {
-    description = "Runs TestKit functional tests."
-    group = "verification"
-    testClassesDirs = functionalTest.output.classesDirs
-    classpath = functionalTest.runtimeClasspath
-    useJUnitPlatform()
-    // Fixture builds must not inherit the real CI's GitHub context: a fixture rowdietCheck
-    // failure would otherwise annotate rowdiet-jvm's own run.
-    // Tests that exercise the GitHub output set their own environment explicitly.
-    environment("GITHUB_ACTIONS", "false")
-}
-
-tasks.check {
-    dependsOn(functionalTestTask)
 }

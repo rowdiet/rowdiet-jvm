@@ -10,9 +10,6 @@ endive-wasi = { module = "run.endive:wasi", version.ref = "endive" }
 endive-wasm = { module = "run.endive:wasm", version.ref = "endive" }
 endive-compiler-cli = { module = "run.endive:build-time-compiler-cli-experimental", version.ref = "endive" }
 maven-plugin-api = { module = "org.apache.maven:maven-plugin-api", version = "3.9.16" }
-junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
-junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
-junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
