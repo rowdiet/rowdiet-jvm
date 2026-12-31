@@ -322,4 +322,16 @@ class RowdietPluginFunctionalTest {
         assertTrue(second.getOutput().contains("Reusing configuration cache."), second.getOutput());
         assertEquals(TaskOutcome.UP_TO_DATE, outcome(second));
     }
+
+    /**
+     * The plugin compiles against a newer Gradle, so only this test notices a call that 8.8 does not have.
+     * Gradle 8.8 runs on Java 22 or older.
+     */
+    @Test
+    void theOldestGradleInTheReadmeRunsTheCheck() throws IOException {
+        writeProject("");
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        BuildResult result = gradle("check", "--configuration-cache").withGradleVersion("8.8").buildAndFail();
+        assertTrue(result.getOutput().contains("account wastes about 8 bytes per row"), result.getOutput());
+    }
 }
