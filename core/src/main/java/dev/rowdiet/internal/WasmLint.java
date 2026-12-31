@@ -1,21 +1,21 @@
 package dev.rowdiet.internal;
 
-import com.dylibso.chicory.runtime.ImportValues;
-import com.dylibso.chicory.runtime.Instance;
-import com.dylibso.chicory.wasi.WasiOptions;
-import com.dylibso.chicory.wasi.WasiPreview1;
-import com.dylibso.chicory.wasm.ChicoryException;
-import com.dylibso.chicory.wasm.WasmModule;
-import com.dylibso.chicory.wasm.types.ExportSection;
 import dev.rowdiet.RowdietException;
 import dev.rowdiet.wasm.RowdietModule;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import run.endive.runtime.ImportValues;
+import run.endive.runtime.Instance;
+import run.endive.wasi.WasiOptions;
+import run.endive.wasi.WasiPreview1;
+import run.endive.wasm.WasmEngineException;
+import run.endive.wasm.WasmModule;
+import run.endive.wasm.types.ExportSection;
 
 /**
- * The wasm ABI host: one fresh instance per call (~2 ms; the WasmModule is a cached singleton
+ * The wasm ABI host: one fresh instance per call (less than 1 ms; the WasmModule is a cached singleton
  * with a ~150 ms one-time class-load warmup), which keeps calls isolated and thread-safe. The module
  * is a wasip1 reactor, precompiled to JVM classes at build time.
  */
@@ -62,7 +62,7 @@ public final class WasmLint {
             instance.export("rowdiet_free").apply(inPtr, input.length);
             instance.export("rowdiet_free").apply(outPtr, outLen);
             return new String(output, StandardCharsets.UTF_8);
-        } catch (ChicoryException e) {
+        } catch (WasmEngineException e) {
             throw new RowdietException(trapMessage(e, moduleOutput), e);
         }
     }
@@ -77,7 +77,7 @@ public final class WasmLint {
         }
     }
 
-    private static String trapMessage(ChicoryException e, ByteArrayOutputStream moduleOutput) {
+    private static String trapMessage(WasmEngineException e, ByteArrayOutputStream moduleOutput) {
         StringBuilder message = new StringBuilder("rowdiet wasm module failed: ").append(e.getMessage());
         if (moduleOutput.size() > 0) {
             message.append("\nmodule output:\n").append(new String(moduleOutput.toByteArray(), StandardCharsets.UTF_8));

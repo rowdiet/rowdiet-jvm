@@ -13,7 +13,9 @@ Needs rowdiet **v0.2.0**.
 - Gone: `rowdietBaseline` and the Maven goal `baseline`, `baselineFile`, `failOver`, `failOnDegraded`, `githubOutput`,
   `parser`, and the table in the summary of a GitHub job. The findings still show next to the migration.
 - `migrationDirs` has to name folders with migrations. Before, a folder that was not there passed without a word.
-- The grammar of PostgreSQL takes longer than the default parser of 0.1: about 3 seconds for 700 migrations.
+- The grammar of PostgreSQL takes a little longer than the default parser of 0.1: about 2 seconds for 1,000 migrations.
+- The module runs on [Endive](https://endive.run), a fork of Chicory, so the dependencies have the group
+  `run.endive`.
 - Gradle: a `RowdietCheckTask` of your own checks a second sequence of versions. The task no longer uses the build
   cache, and a run with warnings is never up to date, so the warnings stay visible. The plugin needs Gradle 8.8 or
   later, as before.

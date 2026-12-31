@@ -126,9 +126,8 @@ assertion fails.
 ## How it works
 
 - The WebAssembly build of rowdiet is compiled to JVM classes when this library is built, with
-  [Chicory](https://chicory.dev). At runtime there is no code generation.
-- The two largest functions of the PostgreSQL parser exceed the 64 KB limit of a JVM method and run in
-  Chicory's interpreter. The build fails when any other function would.
+  [Endive](https://endive.run). At runtime there is no code generation.
+- Functions of the PostgreSQL parser that are too large for a JVM method are split into smaller ones.
 - Each call uses a fresh instance of the module, so the library is thread-safe and keeps no state.
 
 ## Build

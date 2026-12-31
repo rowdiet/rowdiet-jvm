@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * Minimal JSON reader for the module's output, kept in-tree so the runtime dependency set stays
- * the four Chicory jars. Values map to {@link LinkedHashMap}, {@link ArrayList}, {@link String},
+ * the four Endive jars. Values map to {@link LinkedHashMap}, {@link ArrayList}, {@link String},
  * {@link Long} (integral), {@link Double} (fractional/exponent or beyond long range),
  * {@link Boolean}, and {@code null}.
  */

@@ -1,5 +1,5 @@
 # rowdiet-jvm CI: downloads the official wasm module from a pinned rowdiet RELEASE and verifies
-# it (sha256sum -c against the release SHA256SUMS), then runs the full Gradle build (Chicory
+# it (sha256sum -c against the release SHA256SUMS), then runs the full Gradle build (Endive
 # precompile, unit tests, TestKit functional tests). No Rust/wasi-sdk toolchain: the published
 # release artifact is the source of truth, and rowdiet's own CI builds it.
 #
