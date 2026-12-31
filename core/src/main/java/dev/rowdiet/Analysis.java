@@ -1,67 +1,62 @@
 package dev.rowdiet;
 
 import java.util.List;
-import java.util.Optional;
-import java.util.OptionalLong;
+import java.util.Locale;
+import java.util.stream.Collectors;
 
-/** The full result of one lint run: typed model plus the module's raw JSON envelope. */
+/** The result of one run. */
 public final class Analysis {
-    private final String rowdietVersion;
-    private final String parser;
-    private final Long failOver;
-    private final boolean gateExceeded;
-    private final GateResult gate;
-    private final List<TableReport> tables;
-    private final List<Note> notes;
-    private final String rawJson;
-
-    public Analysis(String rowdietVersion, String parser, Long failOver, boolean gateExceeded, GateResult gate,
-                    List<TableReport> tables, List<Note> notes, String rawJson) {
-        this.rowdietVersion = rowdietVersion;
-        this.parser = parser;
-        this.failOver = failOver;
-        this.gateExceeded = gateExceeded;
-        this.gate = gate;
-        this.tables = List.copyOf(tables);
-        this.notes = List.copyOf(notes);
-        this.rawJson = rawJson;
+    /** How the check ended. */
+    public enum Status {
+        /** All is well. */
+        CLEAN,
+        /** Nothing to change, but rowdiet cannot read a table or does not know a type. */
+        WARNINGS,
+        /** Some columns should move. */
+        FINDINGS
     }
 
-    /** Version of the embedded rowdiet module. */
-    public String rowdietVersion() {
-        return rowdietVersion;
+    private final Status status;
+    private final String text;
+    private final List<String> githubCommands;
+    private final String json;
+
+    private Analysis(Status status, String text, List<String> githubCommands, String json) {
+        this.status = status;
+        this.text = text;
+        this.githubCommands = githubCommands;
+        this.json = json;
     }
 
-    /** Parser backend baked into the embedded module ({@code sqlparser} in this artifact). */
-    public String parser() {
-        return parser;
+    /** Reads the module's output; throws {@link RowdietException} when it holds an error. */
+    static Analysis of(String output) {
+        String[] parts = output.split("\0");
+        if (parts[0].equals("error")) {
+            throw new RowdietException("rowdiet: " + parts[1]);
+        }
+        return new Analysis(
+                Status.valueOf(parts[0].toUpperCase(Locale.ROOT)),
+                parts[1],
+                parts[2].lines().collect(Collectors.toUnmodifiableList()),
+                parts[3]);
     }
 
-    /** The gate threshold this analysis ran with, if any. */
-    public OptionalLong failOver() {
-        return failOver == null ? OptionalLong.empty() : OptionalLong.of(failOver);
+    public Status status() {
+        return status;
     }
 
-    /** True when any table's verdict fails: the {@code gate_exceeded} shorthand from the module. */
-    public boolean gateExceeded() {
-        return gateExceeded;
+    /** The report for a log: findings and warnings, or one line {@code ok: ...} when there are none. */
+    public String text() {
+        return text;
     }
 
-    /** Per-table verdicts plus baseline bookkeeping (orphaned/expired entries). */
-    public Optional<GateResult> gate() {
-        return Optional.ofNullable(gate);
+    /** A workflow command for each finding and warning, which GitHub shows next to the migration. */
+    public List<String> githubCommands() {
+        return githubCommands;
     }
 
-    public List<TableReport> tables() {
-        return tables;
-    }
-
-    public List<Note> notes() {
-        return notes;
-    }
-
-    /** The module's output JSON, unmodified — same envelope as the CLI's {@code --format json}. */
-    public String rawJson() {
-        return rawJson;
+    /** Everything that rowdiet knows, the same as {@code rowdiet --format json}. */
+    public String json() {
+        return json;
     }
 }

@@ -1,197 +1,136 @@
 package dev.rowdiet.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.rowdiet.RowdietException;
+import dev.rowdiet.SqlSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Ordering cases mirror rowdiet-core's version tests; collection mirrors fs.rs. */
 class MigrationFilesTest {
-    private static void assertOrder(String... names) {
-        for (int i = 0; i + 1 < names.length; i++) {
-            assertTrue(
-                    MigrationFiles.compareFileNames(names[i], names[i + 1]) < 0,
-                    names[i] + " should sort before " + names[i + 1]);
-            assertTrue(
-                    MigrationFiles.compareFileNames(names[i + 1], names[i]) > 0,
-                    names[i + 1] + " should sort after " + names[i]);
-        }
+    /** The names of the files below {@code dir}, which start there. */
+    private static List<String> collected(Path dir) {
+        return read(dir, dir);
     }
 
-    @Test
-    void numericNotLexicographic() {
-        assertOrder("V1__a.sql", "V2__b.sql", "V10__c.sql");
+    private static List<String> read(Path root, Path... dirs) {
+        return read(root, null, dirs);
     }
 
-    @Test
-    void subVersionsSortBetween() {
-        assertOrder("V1__a.sql", "V1_2__b.sql", "V2__c.sql");
-        assertOrder("V1718984460__a.sql", "V1718984460_1__b.sql", "V1718984461__c.sql");
-        assertOrder("V1.1__a.sql", "V1.2__b.sql");
-    }
-
-    @Test
-    void unversionedAfterVersioned() {
-        assertOrder("V9__a.sql", "R__seed_data.sql", "install.sql");
-    }
-
-    @Test
-    void prefixLetters() {
-        assertOrder("U1__undo.sql", "V2__x.sql");
-        assertOrder("B1__baseline.sql", "V2__x.sql");
-    }
-
-    @Test
-    void plainNumericPrefix() {
-        assertOrder("20240101_init.sql", "20240201_more.sql");
-    }
-
-    @Test
-    void versionlessPrefixIsUnversioned() {
-        assertNull(MigrationFiles.parseVersion("Vx.sql"));
-        assertNull(MigrationFiles.parseVersion("R__x.sql"));
-    }
-
-    @Test
-    void beyondU64SegmentsAreUnversioned() {
-        assertNull(MigrationFiles.parseVersion("V99999999999999999999__x.sql"));
-        long[] maxU64 = MigrationFiles.parseVersion("V18446744073709551615__x.sql");
-        assertEquals(1, maxU64.length);
-        assertOrder("V1__a.sql", "V18446744073709551615__b.sql");
-    }
-
-    @Test
-    void sqlExtensionMatchingIsCaseInsensitiveAndDotAware() {
-        assertTrue(MigrationFiles.hasSqlExtension("a.sql"));
-        assertTrue(MigrationFiles.hasSqlExtension("a.SQL"));
-        assertTrue(MigrationFiles.hasSqlExtension("a.Sql"));
-        assertTrue(MigrationFiles.hasSqlExtension("a.sQl"));
-        assertTrue(MigrationFiles.hasSqlExtension("a.b.sql"));
-        assertTrue(!MigrationFiles.hasSqlExtension(".sql"));
-        assertTrue(!MigrationFiles.hasSqlExtension("a.sqlx"));
-        assertTrue(!MigrationFiles.hasSqlExtension("sql"));
-        assertTrue(!MigrationFiles.hasSqlExtension("a."));
-    }
-
-    @Test
-    void extensionMatchingIsAsciiOnlyNotUnicodeCaseFolding() {
-        // U+017F (ſ, long s) uppercases to 'S' under Unicode folding; the Rust side uses
-        // eq_ignore_ascii_case, so this file must NOT be collected.
-        assertTrue(!MigrationFiles.hasSqlExtension("a.ſql"));
-    }
-
-    @Test
-    void collectDoesNotDescendDirectorySymlinks(@TempDir Path dir) throws IOException {
-        // Consistency with Gradle's input fingerprint, which does not follow directory symlinks:
-        // a behind-symlink migration must be invisible to BOTH, never analyzed-but-untracked.
-        Path real = dir.resolve("real");
-        Files.createDirectories(real);
-        touch(real.resolve("V1__linked.sql"));
-        Path scan = dir.resolve("scan");
-        Files.createDirectories(scan);
-        touch(scan.resolve("V0__base.sql"));
-        try {
-            Files.createSymbolicLink(scan.resolve("link"), real);
-        } catch (java.io.IOException | UnsupportedOperationException noSymlinks) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symlinks unavailable");
-        }
-        List<String> names = MigrationFiles.collect(scan).stream()
-                .map(f -> scan.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
+    private static List<String> read(Path root, String githubWorkspace, Path... dirs) {
+        return MigrationFiles.read(List.of(dirs), root, githubWorkspace).stream()
+                .map(SqlSource::name)
                 .collect(Collectors.toList());
-        assertEquals(List.of("V0__base.sql"), names);
-    }
-
-    @Test
-    void collectSkipsDotFilesAndDotDirectories(@TempDir Path dir) throws IOException {
-        touch(dir.resolve("V1__a.sql"));
-        touch(dir.resolve(".hidden.sql"));
-        Files.createDirectories(dir.resolve(".backup"));
-        touch(dir.resolve(".backup").resolve("V9__old.sql"));
-        Files.createDirectories(dir.resolve("sub"));
-        touch(dir.resolve("sub").resolve("V2__b.sql"));
-        List<String> names = MigrationFiles.collect(dir).stream()
-                .map(f -> dir.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
-                .collect(Collectors.toList());
-        assertEquals(List.of("V1__a.sql", "sub/V2__b.sql"), names);
-    }
-
-    @Test
-    void collectScansAnExplicitlyPassedDotRoot(@TempDir Path parent) throws IOException {
-        Path dotRoot = parent.resolve(".migrations");
-        Files.createDirectories(dotRoot);
-        touch(dotRoot.resolve("V1__a.sql"));
-        List<String> names = MigrationFiles.collect(dotRoot).stream()
-                .map(f -> dotRoot.relativize(f).toString())
-                .collect(Collectors.toList());
-        assertEquals(List.of("V1__a.sql"), names);
-    }
-
-    @Test
-    void collectIncludesAndReadsThroughSymlinkedSqlFiles(@TempDir Path dir) throws IOException {
-        // The no-follow gap is directories only: a *.sql that is itself a symlink to a real file
-        // is still collected (walkFileTree visits the link) and read through (readAllBytes follows
-        // it). Parity target for the Rust side: dir-skip on file_type, read-through on files.
-        Path scan = Files.createDirectories(dir.resolve("scan"));
-        Path target = dir.resolve("target.sql");
-        Files.write(target, "CREATE TABLE linked (id bigint NOT NULL);".getBytes());
-        touch(scan.resolve("V1__real.sql"));
-        try {
-            Files.createSymbolicLink(scan.resolve("V2__link.sql"), target);
-        } catch (java.io.IOException | UnsupportedOperationException noSymlinks) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symlinks unavailable");
-        }
-        List<Path> files = MigrationFiles.collect(scan);
-        List<String> names = files.stream()
-                .map(f -> f.getFileName().toString())
-                .collect(Collectors.toList());
-        assertEquals(List.of("V1__real.sql", "V2__link.sql"), names);
-        Path link = files.stream().filter(f -> f.getFileName().toString().equals("V2__link.sql"))
-                .findFirst().orElseThrow();
-        assertEquals("CREATE TABLE linked (id bigint NOT NULL);",
-                new String(Files.readAllBytes(link), java.nio.charset.StandardCharsets.UTF_8));
-    }
-
-    @Test
-    void collectDoesNotLoopOnASymlinkCycle(@TempDir Path dir) throws IOException {
-        // Not following symlinks also means a cycle can't be traversed — no FileSystemLoopException,
-        // no repeated collection. (Following would throw; core, following via is_dir(), spins.)
-        Path sub = dir.resolve("sub");
-        Files.createDirectories(sub);
-        touch(sub.resolve("V1__x.sql"));
-        try {
-            Files.createSymbolicLink(sub.resolve("loop"), dir);
-        } catch (java.io.IOException | UnsupportedOperationException noSymlinks) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symlinks unavailable");
-        }
-        List<String> names = MigrationFiles.collect(dir).stream()
-                .map(f -> dir.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
-                .collect(Collectors.toList());
-        assertEquals(List.of("sub/V1__x.sql"), names);
-    }
-
-    @Test
-    void collectGroupsByDirectoryThenVersionSorts(@TempDir Path dir) throws IOException {
-        Files.createDirectories(dir.resolve("sub"));
-        touch(dir.resolve("V10__b.sql"));
-        touch(dir.resolve("V2__a.sql"));
-        touch(dir.resolve("R__seed.sql"));
-        touch(dir.resolve("upper.SQL"));
-        touch(dir.resolve("notes.txt"));
-        touch(dir.resolve("sub").resolve("V1__c.sql"));
-        List<String> names = MigrationFiles.collect(dir).stream()
-                .map(f -> dir.relativize(f).toString().replace(f.getFileSystem().getSeparator(), "/"))
-                .collect(Collectors.toList());
-        assertEquals(List.of("V2__a.sql", "V10__b.sql", "R__seed.sql", "upper.SQL", "sub/V1__c.sql"), names);
     }
 
     private static void touch(Path file) throws IOException {
+        Files.createDirectories(file.getParent());
         Files.write(file, new byte[0]);
+    }
+
+    private static void link(Path link, Path target) {
+        try {
+            Files.createDirectories(link.getParent());
+            Files.createSymbolicLink(link, target);
+        } catch (IOException | UnsupportedOperationException noSymlinks) {
+            Assumptions.assumeTrue(false, "symlinks unavailable");
+        }
+    }
+
+    @Test
+    void findsTheSqlFilesBelowAFolder(@TempDir Path dir) throws IOException {
+        touch(dir.resolve("V1__a.sql"));
+        touch(dir.resolve("upper.SQL"));
+        touch(dir.resolve("notes.txt"));
+        touch(dir.resolve("sub/deeper/V2__b.sql"));
+        assertEquals(List.of("V1__a.sql", "sub/deeper/V2__b.sql", "upper.SQL"), collected(dir));
+        assertTrue(MigrationFiles.areIn(dir));
+        assertFalse(MigrationFiles.areIn(Files.createDirectories(dir.resolve("empty"))));
+        assertFalse(MigrationFiles.areIn(dir.resolve("missing")));
+    }
+
+    @Test
+    void readsFolderByFolder(@TempDir Path dir) throws IOException {
+        touch(dir.resolve("a.sql"));
+        touch(dir.resolve("a/b.sql"));
+        assertEquals(List.of("a/b.sql", "a.sql"), collected(dir));
+    }
+
+    @Test
+    void namesStartAtTheRoot(@TempDir Path root, @TempDir Path elsewhere) throws IOException {
+        touch(root.resolve("app/db/V1.sql"));
+        touch(elsewhere.resolve("V2.sql"));
+        String outside = elsewhere.resolve("V2.sql").toString().replace('\\', '/');
+        assertEquals(List.of("app/db/V1.sql", outside), read(root, root.resolve("app/db"), elsewhere));
+    }
+
+    @Test
+    void namesStartAtTheCheckoutInGithubActions(@TempDir Path checkout, @TempDir Path elsewhere) throws IOException {
+        Path project = checkout.resolve("services/app");
+        touch(project.resolve("db/V1.sql"));
+        assertEquals(List.of("services/app/db/V1.sql"), read(project, checkout.toString(), project.resolve("db")));
+        assertEquals(List.of("db/V1.sql"), read(project, elsewhere.toString(), project.resolve("db")));
+        assertEquals(List.of("db/V1.sql"), read(project, "", project.resolve("db")));
+    }
+
+    @Test
+    void foldersThatOverlapCountOnce(@TempDir Path dir) throws IOException {
+        touch(dir.resolve("V1.sql"));
+        touch(dir.resolve("extra/V2.sql"));
+        assertEquals(List.of("V1.sql", "extra/V2.sql"), read(dir, dir, dir.resolve("extra"), dir));
+    }
+
+    @Test
+    void theErrorSaysWhyAFileCannotBeRead(@TempDir Path dir) throws IOException {
+        touch(dir.resolve("V1.sql"));
+        link(dir.resolve("V2.sql"), dir.resolve("gone.sql"));
+        RowdietException error = assertThrows(RowdietException.class, () -> collected(dir));
+        assertTrue(error.getMessage().contains("V2.sql: java.nio.file.NoSuchFileException"), error.getMessage());
+    }
+
+    @Test
+    void skipsEntriesWithADotUnlessTheyAreTheFolderItself(@TempDir Path dir) throws IOException {
+        Path root = dir.resolve(".migrations");
+        touch(root.resolve("V1__a.sql"));
+        touch(root.resolve(".hidden.sql"));
+        touch(root.resolve(".backup/V9__old.sql"));
+        assertEquals(List.of("V1__a.sql"), collected(root));
+    }
+
+    @Test
+    void followsLinksToFilesButNotToFolders(@TempDir Path dir) throws IOException {
+        Path root = dir.resolve("migrations");
+        touch(dir.resolve("elsewhere/V1__linked.sql"));
+        link(root.resolve("folder"), dir.resolve("elsewhere"));
+        link(root.resolve("loop"), root);
+        link(root.resolve("V2__file.sql"), dir.resolve("elsewhere/V1__linked.sql"));
+        assertEquals(List.of("V2__file.sql"), collected(root));
+    }
+
+    @Test
+    void theFolderItselfCanBeALink(@TempDir Path dir) throws IOException {
+        touch(dir.resolve("shared/V1.sql"));
+        link(dir.resolve("app/migrations"), dir.resolve("shared"));
+        assertEquals(List.of("shared/V1.sql"), read(dir, dir.resolve("app/migrations")));
+    }
+
+    @Test
+    void theExtensionIsSqlInEitherCase() {
+        for (String name : List.of("a.sql", "a.SQL", "a.sQl", "a.b.sql")) {
+            assertTrue(MigrationFiles.hasSqlExtension(name), name);
+        }
+        // The upper case of U+017F is S.
+        for (String name : List.of(".sql", "a.sqlx", "sql", "a.", "a.\u017fql")) {
+            assertFalse(MigrationFiles.hasSqlExtension(name), name);
+        }
     }
 }

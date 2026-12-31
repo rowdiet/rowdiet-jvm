@@ -6,7 +6,7 @@
 #
 # Auth is the Gradle Plugin Portal API key pair (NOT the Central token / GPG key), GitHub-encrypted:
 #   GRADLE_PUBLISH_KEY, GRADLE_PUBLISH_SECRET  (from plugins.gradle.org -> your account -> API Keys)
-# The plugin builds :core locally, so wasm is staged the same way as ci.yml (byte-exact release).
+# Publish rowdiet-jvm on Central first (release.yml). The plugin depends on the same version of it.
 name: publish-gradle-plugin
 
 on:
@@ -32,18 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Read the pinned rowdiet release tag
-        id: rowdiet
-        run: echo "tag=$(grep -v '^#' scripts/rowdiet.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Stage the wasm modules from the pinned release (download + sha256 verify)
-        env:
-          ROWDIET_RELEASE_TAG: ${{ steps.rowdiet.outputs.tag }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ./scripts/fetch-wasm.sh
-          ./scripts/fetch-wasm-pgexact.sh
-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -58,7 +46,7 @@ jobs:
         run: |
           if [ "${{ inputs.mode }}" = "publish" ]; then
             echo "::notice::Real publish — first-time plugin id goes to Gradle for manual approval."
-            ./gradlew :gradle-plugin:publishPlugins
+            ./gradlew build :gradle-plugin:publishPlugins
           else
             echo "::notice::Validate-only — no upload."
             ./gradlew :gradle-plugin:publishPlugins --validate-only
