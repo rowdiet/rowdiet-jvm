@@ -42,8 +42,8 @@ dependencies {
     compileOnly(libs.maven.plugin.api)
 }
 
-// The plugin descriptor is hand-written (src/main/resources/META-INF/maven/plugin.xml): two
-// mojos with flat parameters do not justify a descriptor-generator plugin. The real-mvn
+// The plugin descriptor is hand-written (src/main/resources/META-INF/maven/plugin.xml): one
+// mojo with flat parameters does not justify a descriptor-generator plugin. The real-mvn
 // functional tests below are what validate it.
 publishing {
     publications {
@@ -53,7 +53,7 @@ publishing {
             pom.packaging = "maven-plugin"
             pom {
                 name = "rowdiet-maven-plugin"
-                description = "Maven plugin for rowdiet: gates avoidable alignment padding in migration DDL."
+                description = "Finds the columns that a Postgres migration puts in a wasteful order, and says which ones to move."
                 url = "https://github.com/rowdiet/rowdiet-jvm"
                 licenses {
                     license {
@@ -119,19 +119,18 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
     dependsOn(
         "publishMavenPublicationToFunctionalTestRepository",
         ":core:publishMavenPublicationToFunctionalTestRepository",
-        ":pgexact:publishMavenPublicationToFunctionalTestRepository",
     )
     testClassesDirs = functionalTest.output.classesDirs
-    classpath = functionalTest.runtimeClasspath
+    // The tests see the plugin only through the repository, so this makes them run again when it changes.
+    classpath = functionalTest.runtimeClasspath + sourceSets.main.get().runtimeClasspath
     useJUnitPlatform()
     systemProperty("rowdiet.version", version.toString())
     doFirst {
         systemProperty("rowdiet.functionalRepo", functionalRepo.get().asFile.absolutePath)
     }
     // Same CI-hygiene scrub as the Gradle plugin's functional tests: fixture builds must not
-    // annotate rowdiet-jvm's own CI run or append to its job summary.
+    // annotate rowdiet-jvm's own CI run.
     environment("GITHUB_ACTIONS", "false")
-    environment.remove("GITHUB_STEP_SUMMARY")
 }
 
 tasks.check {

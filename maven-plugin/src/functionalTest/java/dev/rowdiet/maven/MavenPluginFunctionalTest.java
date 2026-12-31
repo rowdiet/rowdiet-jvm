@@ -1,6 +1,7 @@
 package dev.rowdiet.maven;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -21,18 +23,19 @@ import org.junit.jupiter.api.io.TempDir;
 class MavenPluginFunctionalTest {
     private static final String VERSION = System.getProperty("rowdiet.version");
     private static final String REPO = System.getProperty("rowdiet.functionalRepo");
-    private static final String PLUGIN_GAV = "dev.rowdiet:rowdiet-maven-plugin:" + VERSION;
-    private static Path sharedLocalRepo;
+
+    @TempDir
+    static Path sharedLocalRepo;
 
     @TempDir
     Path projectDir;
 
-    private static final String OPTIMAL_SQL = "CREATE TABLE optimal_layout (id bigint NOT NULL,"
-            + " created_at timestamptz NOT NULL, enabled boolean NOT NULL);\n";
-    private static final String WASTEFUL_SQL = "CREATE TABLE wasteful_layout (enabled boolean,"
-            + " id bigint NOT NULL, priority boolean, created_at timestamptz);\n";
-    private static final String EXCLUDE_SQL = "CREATE TABLE booking (room int NOT NULL,"
-            + " during tsrange NOT NULL, EXCLUDE USING gist (room WITH =, during WITH &&));\n";
+    private static final String OPTIMAL_SQL =
+            "CREATE TABLE optimal (id bigint, created_at timestamptz, enabled boolean);\n";
+    private static final String WASTEFUL_SQL =
+            "CREATE TABLE account (enabled boolean, id bigint, priority boolean, created_at timestamptz);\n";
+    private static final String EXCLUDE_SQL = "CREATE TABLE booking (a boolean, room bigint, b boolean, during tsrange,"
+            + " created_at timestamptz, EXCLUDE USING gist (room WITH =, during WITH &&));\n";
 
     static final class Result {
         final int exitCode;
@@ -46,7 +49,6 @@ class MavenPluginFunctionalTest {
 
     @BeforeAll
     static void requireMaven() throws IOException, InterruptedException {
-        sharedLocalRepo = Files.createTempDirectory("rowdiet-mvn-repo");
         boolean available;
         try {
             Process probe = new ProcessBuilder("mvn", "-v").redirectErrorStream(true).start();
@@ -58,7 +60,11 @@ class MavenPluginFunctionalTest {
         Assumptions.assumeTrue(available, "mvn not available on PATH");
     }
 
-    private void writeFixture(String pluginConfiguration, String pluginDependencies) throws IOException {
+    private void writeFixture(String pluginConfiguration) throws IOException {
+        writeFixture(pluginConfiguration, "");
+    }
+
+    private void writeFixture(String pluginConfiguration, String modules) throws IOException {
         String pom = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<project xmlns=\"http://maven.apache.org/POM/4.0.0\""
                 + " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\""
@@ -69,6 +75,7 @@ class MavenPluginFunctionalTest {
                 + "  <artifactId>fixture</artifactId>\n"
                 + "  <version>0</version>\n"
                 + "  <packaging>pom</packaging>\n"
+                + modules
                 + "  <repositories><repository><id>rowdiet-local</id><url>" + repoUrl()
                 + "</url></repository></repositories>\n"
                 + "  <pluginRepositories><pluginRepository><id>rowdiet-local</id><url>" + repoUrl()
@@ -78,7 +85,6 @@ class MavenPluginFunctionalTest {
                 + "    <artifactId>rowdiet-maven-plugin</artifactId>\n"
                 + "    <version>" + VERSION + "</version>\n"
                 + pluginConfiguration
-                + pluginDependencies
                 + "    <executions><execution><goals><goal>check</goal></goals></execution></executions>\n"
                 + "  </plugin></plugins></build>\n"
                 + "</project>\n";
@@ -89,13 +95,30 @@ class MavenPluginFunctionalTest {
         return new File(REPO).toURI().toString();
     }
 
+    private void writeModule(String name) throws IOException {
+        write(name + "/pom.xml", "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
+                + "  <modelVersion>4.0.0</modelVersion>\n"
+                + "  <parent><groupId>fixture</groupId><artifactId>fixture</artifactId><version>0</version></parent>\n"
+                + "  <artifactId>" + name + "</artifactId>\n"
+                + "  <packaging>pom</packaging>\n"
+                + "</project>\n");
+    }
+
     private void writeMigration(String name, String sql) throws IOException {
-        Path dir = projectDir.resolve("src/main/resources/db/migration");
-        Files.createDirectories(dir);
-        Files.write(dir.resolve(name), sql.getBytes(StandardCharsets.UTF_8));
+        write("src/main/resources/db/migration/" + name, sql);
+    }
+
+    private void write(String path, String content) throws IOException {
+        Path file = projectDir.resolve(path);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content);
     }
 
     private Result mvn(String... goals) throws IOException, InterruptedException {
+        return mvn(Map.of("GITHUB_ACTIONS", "false"), goals);
+    }
+
+    private Result mvn(Map<String, String> environment, String... goals) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
         command.add("mvn");
         command.add("-B");
@@ -105,8 +128,7 @@ class MavenPluginFunctionalTest {
         ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(projectDir.toFile())
                 .redirectErrorStream(true);
-        builder.environment().remove("GITHUB_STEP_SUMMARY");
-        builder.environment().put("GITHUB_ACTIONS", "false");
+        builder.environment().putAll(environment);
         builder.environment().putIfAbsent("JAVA_HOME", System.getProperty("java.home"));
         Process process = builder.start();
         byte[] output = process.getInputStream().readAllBytes();
@@ -115,72 +137,149 @@ class MavenPluginFunctionalTest {
     }
 
     @Test
-    void passesOnOptimalMigrations() throws Exception {
-        writeFixture("", "");
+    void passesOnACleanMigration() throws Exception {
+        writeFixture("");
         writeMigration("V1__init.sql", OPTIMAL_SQL);
         Result result = mvn("verify");
         assertEquals(0, result.exitCode, result.output);
-        assertTrue(result.output.contains("rowdiet: 1 table(s) analyzed, 0 with avoidable waste (gate 0 B/row)"),
-                result.output);
+        assertTrue(result.output.contains("[INFO] ok: 1 new table in 1 migration"), result.output);
     }
 
     @Test
-    void failsOnWastefulMigrationsWithReadableReport() throws Exception {
-        writeFixture("", "");
+    void failsWithTheReport() throws Exception {
+        writeFixture("");
         writeMigration("V1__init.sql", WASTEFUL_SQL);
         Result result = mvn("verify");
         assertNotEquals(0, result.exitCode, result.output);
-        assertTrue(result.output.contains("wasteful_layout"), result.output);
-        assertTrue(result.output.contains("rowdiet: 1 table(s) over the fail-over gate"), result.output);
+        String path = "src/main/resources/db/migration/V1__init.sql";
+        assertTrue(
+                result.output.contains("[ERROR] " + path + ":1: account wastes about 8 bytes per row\n"
+                        + "    fix: move priority above id\n\n"),
+                result.output);
+        assertTrue(
+                result.output.contains(
+                        "\nIf these migrations have run in production already, leave them out: <after>1</after>\n"),
+                result.output);
+        assertFalse(result.output.contains("::error"), result.output);
+        writeMigration("V2__more.sql", WASTEFUL_SQL.replace("account", "größe"));
+        // With a log file Maven 3 redirects System.out, too. Maven 4 always does.
+        Result inActions = mvn(
+                Map.of("GITHUB_ACTIONS", "true", "GITHUB_WORKSPACE", projectDir.toString()),
+                "verify", "-l", "build.log");
+        assertTrue(inActions.output.startsWith("::error file=" + path + ",line=1,title=rowdiet::"), inActions.output);
+        String more = path.replace("V1__init", "V2__more");
+        assertTrue(
+                inActions.output.contains(
+                        "\n::error file=" + more + ",line=1,title=rowdiet::" + more + ":1: größe wastes about"),
+                inActions.output);
     }
 
     @Test
-    void baselineFreezesDebtAndGatesNewViolations() throws Exception {
-        writeFixture("", "");
-        writeMigration("V1__init.sql", WASTEFUL_SQL);
-        Result generate = mvn(PLUGIN_GAV + ":baseline");
-        assertEquals(0, generate.exitCode, generate.output);
-        String baseline = Files.readString(projectDir.resolve("rowdiet-baseline.json"));
-        assertTrue(baseline.contains("\"wasteful_layout\""), baseline);
-        assertTrue(baseline.contains("\"layout\": \"f1c,f8d,f1c,f8d\""), baseline);
-        Result frozen = mvn("verify");
-        assertEquals(0, frozen.exitCode, frozen.output);
-        assertTrue(frozen.output.contains("1 baselined"), frozen.output);
-        writeMigration("V2__more.sql", "CREATE TABLE fresh_offender (flag boolean, id bigint NOT NULL,"
-                + " extra boolean, created_at timestamptz);\n");
-        Result regressed = mvn("verify");
-        assertNotEquals(0, regressed.exitCode, regressed.output);
-        assertTrue(regressed.output.contains("fresh_offender"), regressed.output);
-        Result accepted = mvn(PLUGIN_GAV + ":baseline", "-Drowdiet.accept=fresh_offender");
-        assertEquals(0, accepted.exitCode, accepted.output);
-        Result green = mvn("verify");
-        assertEquals(0, green.exitCode, green.output);
-    }
-
-    @Test
-    void failOnDegradedGatesSkippedStatements() throws Exception {
-        writeFixture("", "");
-        writeMigration("V1__broken.sql", "CREATE TABLE broken (id bigint,;\n");
-        Result lenient = mvn("verify");
-        assertEquals(0, lenient.exitCode, lenient.output);
-        Result strict = mvn("verify", "-Drowdiet.failOnDegraded=true");
-        assertNotEquals(0, strict.exitCode, strict.output);
-        assertTrue(strict.output.contains("degraded analysis"), strict.output);
-    }
-
-    @Test
-    void pgExactBackendIsSelectableViaPluginDependency() throws Exception {
-        writeFixture(
-                "    <configuration><parser>pg-exact</parser></configuration>\n",
-                "    <dependencies><dependency><groupId>dev.rowdiet</groupId>"
-                        + "<artifactId>rowdiet-jvm-pgexact</artifactId><version>" + VERSION
-                        + "</version></dependency></dependencies>\n");
-        writeMigration("V1__booking.sql", EXCLUDE_SQL);
+    void onlyTheDefaultDirectoryMayBeMissing() throws Exception {
+        writeFixture("");
         Result result = mvn("verify");
         assertEquals(0, result.exitCode, result.output);
-        assertTrue(result.output.contains("rowdiet: 1 table(s) analyzed, 0 with avoidable waste"), result.output);
+        assertTrue(result.output.contains("[INFO] rowdiet: nothing to check, there are no .sql files in "),
+                result.output);
+        Files.createDirectories(projectDir.resolve("src/main/resources/db/migration"));
+        assertEquals(0, mvn("verify").exitCode);
+        writeFixture("    <configuration><migrationDirs><dir>db/migratoin</dir></migrationDirs></configuration>\n");
+        Result configured = mvn("verify");
+        assertNotEquals(0, configured.exitCode, configured.output);
+        assertTrue(configured.output.contains("not a directory: "), configured.output);
+    }
+
+    @Test
+    void afterLeavesOutWhatHasRun() throws Exception {
+        writeFixture("    <configuration><after>1</after></configuration>\n");
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        Result result = mvn("verify");
+        assertEquals(0, result.exitCode, result.output);
+        assertTrue(result.output.contains("[INFO] ok: no migrations after 1"), result.output);
+    }
+
+    @Test
+    void theCommandLineSkipsTheCheckOrStartsItLater() throws Exception {
+        writeFixture("");
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        Path report = projectDir.resolve("target/rowdiet/rowdiet.json");
+        Result skipped = mvn("verify", "-Drowdiet.skip=true");
+        assertEquals(0, skipped.exitCode, skipped.output);
+        assertFalse(Files.exists(report));
+        Result later = mvn("verify", "-Drowdiet.after=1");
+        assertEquals(0, later.exitCode, later.output);
+        assertTrue(Files.exists(report));
+        Result tooLate = mvn("verify", "-Drowdiet.after=2");
+        assertNotEquals(0, tooLate.exitCode, tooLate.output);
+        assertTrue(tooLate.output.contains("nothing to check after 2, the newest migration is 1"), tooLate.output);
+        assertFalse(Files.exists(report));
+    }
+
+    @Test
+    void modulesInheritTheSettingsOfTheirParent() throws Exception {
+        writeFixture("    <configuration>\n"
+                + "      <migrationDirs><dir>db/changes</dir></migrationDirs>\n"
+                + "      <assumeTypes><embedding>fixed:16:d</embedding></assumeTypes>\n"
+                + "    </configuration>\n",
+                "  <modules><module>app</module><module>ledger</module></modules>\n");
+        writeModule("app");
+        writeModule("ledger");
+        write("db/changes/V1__init.sql", OPTIMAL_SQL);
+        write("app/db/changes/V1__init.sql", "CREATE TABLE t (a boolean, v embedding, b boolean, w embedding);\n");
+        write("ledger/db/changes/V3__broken.sql", "CREATE TABLE broken (id bigint,;\n");
+        Result result = mvn("verify", "-fae");
+        assertNotEquals(0, result.exitCode, result.output);
+        assertTrue(result.output.contains("[ERROR] app/db/changes/V1__init.sql:1: t wastes about"), result.output);
+        assertTrue(result.output.contains("\n    fix: move b above v\n"), result.output);
+        assertTrue(result.output.contains(
+                "[WARNING] ledger/db/changes/V3__broken.sql:1: warning: table broken is not checked"), result.output);
+        assertTrue(result.output.contains("leave them out: <after>3</after>\n"), result.output);
+        Map<String, String> inActions =
+                Map.of("GITHUB_ACTIONS", "true", "GITHUB_WORKSPACE", projectDir.getParent().toString());
+        String app = projectDir.getFileName() + "/app/db/changes/V1__init.sql";
+        Result annotated = mvn(inActions, "verify", "-fae");
+        assertTrue(annotated.output.contains("\n::error file=" + app + ",line=1,title=rowdiet::"), annotated.output);
+    }
+
+    @Test
+    void eachModuleHasItsOwnDefaultDirectory() throws Exception {
+        writeFixture("", "  <modules><module>app</module></modules>\n");
+        writeModule("app");
+        write("app/src/main/resources/db/migration/V1__init.sql", WASTEFUL_SQL);
+        Result result = mvn("verify");
+        assertNotEquals(0, result.exitCode, result.output);
+        String path = "app/src/main/resources/db/migration/V1__init.sql";
+        assertTrue(result.output.contains("[ERROR] " + path + ":1: account wastes about"), result.output);
+    }
+
+    @Test
+    void anotherExecutionChecksAnotherSequence() throws Exception {
+        writeFixture("    <configuration><after>1</after></configuration>\n");
+        Path pom = projectDir.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("<executions>", "<executions><execution>"
+                + "<id>ledger</id><goals><goal>check</goal></goals><configuration>"
+                + "<migrationDirs><dir>db/ledger</dir></migrationDirs><after>7</after>"
+                + "<reportFile>${project.build.directory}/rowdiet/ledger.json</reportFile>"
+                + "</configuration></execution>"));
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        write("db/ledger/V8__init.sql", OPTIMAL_SQL);
+        Result result = mvn("verify");
+        assertEquals(0, result.exitCode, result.output);
+        assertTrue(result.output.contains("[INFO] ok: no migrations after 1"), result.output);
+        assertTrue(result.output.contains("[INFO] ok: 1 new table in 1 migration after 7"), result.output);
+        for (String report : List.of("rowdiet", "ledger")) {
+            assertTrue(Files.exists(projectDir.resolve("target/rowdiet/" + report + ".json")), report);
+        }
+    }
+
+    @Test
+    void readsWhatOnlyPostgresKnows() throws Exception {
+        writeFixture("");
+        writeMigration("V1__booking.sql", EXCLUDE_SQL);
+        Result result = mvn("verify");
+        assertNotEquals(0, result.exitCode, result.output);
+        assertTrue(result.output.contains("booking wastes about"), result.output);
         String report = Files.readString(projectDir.resolve("target/rowdiet/rowdiet.json"));
         assertTrue(report.contains("\"parser\":\"pg-exact\""), report);
-        assertTrue(report.contains("\"booking\""), report);
     }
 }

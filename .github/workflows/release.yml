@@ -35,13 +35,11 @@ jobs:
         id: rowdiet
         run: echo "tag=$(grep -v '^#' scripts/rowdiet.ref | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
 
-      - name: Stage the wasm modules from the pinned release (download + sha256 verify)
+      - name: Stage the wasm module from the pinned release (download + sha256 verify)
         env:
           ROWDIET_RELEASE_TAG: ${{ steps.rowdiet.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          ./scripts/fetch-wasm.sh
-          ./scripts/fetch-wasm-pgexact.sh
+        run: ./scripts/fetch-wasm.sh
 
       - uses: actions/setup-java@v5
         with:

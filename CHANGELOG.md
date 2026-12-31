@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+Needs rowdiet **v0.2.0**.
+
+- The check looks at what each migration adds: new tables, and the columns added to existing ones. `after = "133"`
+  leaves out the migrations that have run already and replaces the baseline file.
+- A finding names the columns to move, and is worth at least 3 bytes per row on the page. Postgres rounds every row up
+  to 8 bytes, which 0.1 did not count.
+- `rowdiet-jvm` and both plugins read SQL with the grammar of PostgreSQL, in less space than before. The add-on
+  `rowdiet-jvm-pgexact` ends with 0.1.
+- Gone: `rowdietBaseline` and the Maven goal `baseline`, `baselineFile`, `failOver`, `failOnDegraded`, `githubOutput`,
+  `parser`, and the table in the summary of a GitHub job. The findings still show next to the migration.
+- `migrationDirs` has to name folders with migrations. Before, a folder that was not there passed without a word.
+- The grammar of PostgreSQL takes longer than the default parser of 0.1: about 3 seconds for 700 migrations.
+- Gradle: a `RowdietCheckTask` of your own checks a second sequence of versions. The task no longer uses the build
+  cache, and a run with warnings is never up to date, so the warnings stay visible. The plugin needs Gradle 8.8 or
+  later, as before.
+- Gradle: the plugin brings the tasks `check`, `build`, `assemble` and `clean`. A script that registers one of them
+  has to use `tasks.named` instead.
+- Library: `Analysis.findings()` replaces the table, gate and note classes. `text()` and `github()` hold the reports.
+  `RowdietAssert` also fails when rowdiet cannot read a table. `RowdietBackend` and the methods that only the plugins
+  need are gone, and so is `rowdietVersion()`. `rawJson()` holds the version.
+
+Fixed:
+
+- The build failed with `unreachable` when a migration changed a table with a statement that rowdiet cannot read, for
+  example `ALTER COLUMN … SET STORAGE`.
+- Gradle did not see migrations in subfolders: the check passed, or stayed up to date after a change.
+- Gradle: in a project without another plugin, `check` did not run `rowdietCheck`.
+- A folder of migrations that is itself a link counted as empty.
+- A convention plugin in Kotlin did not compile with Gradle 8.8 to 9.0.
+- A very long `UNION ALL` in one statement stopped the check with `call stack exhausted`.
+
 ## 0.1.2
 
 Adopts rowdiet engine **v0.1.4**.

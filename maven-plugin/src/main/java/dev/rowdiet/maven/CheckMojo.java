@@ -1,32 +1,38 @@
 package dev.rowdiet.maven;
 
 import dev.rowdiet.Analysis;
-import dev.rowdiet.Baseline;
-import dev.rowdiet.GateVerdict;
-import dev.rowdiet.GithubReport;
 import dev.rowdiet.Rowdiet;
 import dev.rowdiet.RowdietConfig;
 import dev.rowdiet.RowdietException;
-import dev.rowdiet.TextReport;
+import dev.rowdiet.internal.GithubActions;
+import dev.rowdiet.internal.MigrationFiles;
 import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 
 /**
- * The gate as a mojo, bound to {@code verify} by default: analyzes migration DDL in-process,
- * honors a committed {@code rowdiet-baseline.json} when present, writes the raw analysis JSON,
- * and fails the build when the gate trips. Under GitHub Actions it also emits budgeted
- * workflow-command annotations and appends the full verdict table to the job summary.
+ * Fails when a migration puts its columns in a wasteful order, and says which ones to move. Bound to {@code verify}
+ * by default. Parameter injection comes from the hand-written {@code META-INF/maven/plugin.xml}.
  */
-public final class CheckMojo extends AbstractRowdietMojo {
+public final class CheckMojo extends AbstractMojo {
+    private File basedir;
+    private File rootDirectory;
+    private List<File> migrationDirs;
+    private String after;
+    private Map<String, String> assumeTypes;
     private File reportFile;
     private boolean skip;
-    private boolean failOnDegraded;
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
@@ -34,88 +40,59 @@ public final class CheckMojo extends AbstractRowdietMojo {
             getLog().info("rowdiet: skipped");
             return;
         }
-        Baseline baseline = baselineFile != null && baselineFile.isFile()
-                ? Baseline.read(baselineFile.toPath())
-                : null;
-        RowdietConfig.Builder builder = configBuilder().failOnDegraded(failOnDegraded);
-        if (baseline != null) {
-            builder.baseline(baseline);
-        }
+        boolean inActions = "true".equals(System.getenv("GITHUB_ACTIONS"));
+        Path root = rootDirectory.toPath();
+        Path defaultDirectory = basedir.toPath().resolve("src/main/resources/db/migration");
+        boolean configured = migrationDirs != null && !migrationDirs.isEmpty();
+        List<Path> dirs = configured
+                ? migrationDirs.stream().map(File::toPath).collect(Collectors.toList())
+                : List.of(defaultDirectory);
         Analysis analysis;
         try {
-            analysis = Rowdiet.analyzeSources(collectSources(), builder.build());
-        } catch (RowdietException e) {
-            throw new MojoExecutionException("rowdiet: " + e.getMessage(), e);
-        }
-        writeReport(analysis);
-        emitGithubOutput(analysis);
-        logBaselineBookkeeping(analysis);
-        if (analysis.gateExceeded()) {
-            for (String line : TextReport.render(analysis).split("\n")) {
-                getLog().error(line);
+            Files.deleteIfExists(reportFile.toPath());
+            if (!configured && !MigrationFiles.areIn(defaultDirectory)) {
+                getLog().info("rowdiet: nothing to check, there are no .sql files in " + defaultDirectory);
+                return;
             }
-            String summary = analysis.gate()
-                    .map(TextReport::failureParts)
-                    .orElse("avoidable padding above the gate");
-            throw new MojoFailureException("rowdiet: " + summary + " — full report: " + reportFile);
-        }
-        long wasteful = analysis.tables().stream()
-                .filter(t -> !t.ignored() && t.avoidableBytesPerRow() > 0)
-                .count();
-        getLog().info("rowdiet: " + analysis.tables().size() + " table(s) analyzed, " + wasteful
-                + " with avoidable waste (gate " + failOver + " B/row"
-                + (baseline == null ? "" : ", " + baseline.tables().size() + " baselined") + ")");
-    }
-
-    private void logBaselineBookkeeping(Analysis analysis) {
-        analysis.gate().ifPresent(outcome -> {
-            if (!outcome.orphaned().isEmpty()) {
-                getLog().warn("rowdiet: baseline entries without a matching table (renamed or dropped): "
-                        + String.join(", ", outcome.orphaned()) + " — regenerate via rowdiet:baseline");
-            }
-            if (!outcome.expired().isEmpty()) {
-                getLog().warn("rowdiet: expired baseline entries (layout changed, table within the gate): "
-                        + String.join(", ", outcome.expired()) + " — regenerate via rowdiet:baseline");
-            }
-            long ratchets = outcome.count(GateVerdict.RATCHET_OPPORTUNITY);
-            if (ratchets > 0) {
-                getLog().info("rowdiet: " + ratchets + " table(s) now beat their baselined allowance — "
-                        + "tighten via rowdiet:baseline -Drowdiet.accept=<table>");
-            }
-        });
-    }
-
-    private void writeReport(Analysis analysis) throws MojoExecutionException {
-        try {
+            analysis = Rowdiet.analyzeSources(
+                    MigrationFiles.read(
+                            inActions ? GithubActions.checkoutRoot(root, System.getenv("GITHUB_WORKSPACE")) : root,
+                            dirs),
+                    config());
             Files.createDirectories(reportFile.toPath().getParent());
-            Files.write(reportFile.toPath(), analysis.rawJson().getBytes(StandardCharsets.UTF_8));
+            Files.writeString(reportFile.toPath(), analysis.rawJson());
+        } catch (RowdietException e) {
+            throw new MojoExecutionException(e.getMessage(), e);
         } catch (IOException e) {
-            throw new MojoExecutionException("rowdiet: cannot write " + reportFile, e);
+            throw new MojoExecutionException("rowdiet: cannot write " + reportFile + ": " + e, e);
+        }
+        if (inActions) {
+            // Maven 4 puts a prefix in front of what goes through System.out, and GitHub wants the command first.
+            PrintStream stdout =
+                    new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
+            GithubActions.commands(analysis).forEach(command -> stdout.print(command + "\n"));
+        }
+        // One call for all lines, because a parallel build mixes the lines of its modules.
+        String report = analysis.text(version -> "<after>" + version + "</after>").stripTrailing();
+        if (!analysis.findings().isEmpty()) {
+            getLog().error(report);
+            throw new MojoFailureException("rowdiet: some columns should move, see above");
+        }
+        if (analysis.clean()) {
+            getLog().info(report);
+        } else {
+            getLog().warn(report);
         }
     }
 
-    private void emitGithubOutput(Analysis analysis) {
-        if (!"true".equals(System.getenv("GITHUB_ACTIONS"))) {
-            return;
+    private RowdietConfig config() {
+        RowdietConfig.Builder builder = RowdietConfig.builder();
+        if (after != null) {
+            builder.after(after);
         }
-        String prefix = GithubReport.repoRelativePrefix(basedir.toPath(), System.getenv("GITHUB_WORKSPACE"));
-        GithubReport.Output output = GithubReport.render(analysis, prefix, 10);
-        for (String command : output.commands()) {
-            System.out.println(command);
+        if (assumeTypes != null) {
+            builder.assumeTypes(assumeTypes);
         }
-        if (output.dropped() > 0) {
-            System.out.println("rowdiet: " + output.dropped()
-                    + " annotation(s) beyond the per-step budget — full findings in the job summary and "
-                    + reportFile);
-        }
-        String summaryPath = System.getenv("GITHUB_STEP_SUMMARY");
-        if (summaryPath != null && !summaryPath.isEmpty()) {
-            try {
-                Files.write(Paths.get(summaryPath), output.summaryMarkdown().getBytes(StandardCharsets.UTF_8),
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException e) {
-                getLog().warn("rowdiet: cannot append the job summary: " + e.getMessage());
-            }
-        }
+        return builder.build();
     }
 }

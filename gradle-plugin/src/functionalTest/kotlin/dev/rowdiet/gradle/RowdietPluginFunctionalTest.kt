@@ -1,9 +1,12 @@
 package dev.rowdiet.gradle
 
 import java.io.File
+import java.net.URLClassLoader
+import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -13,29 +16,9 @@ class RowdietPluginFunctionalTest {
     @TempDir
     lateinit var projectDir: File
 
-    private val optimalSql = """
-        CREATE TABLE optimal_layout (
-            id bigint NOT NULL,
-            created_at timestamptz NOT NULL,
-            enabled boolean NOT NULL
-        );
-    """.trimIndent()
-
-    private val wastefulSql = """
-        CREATE TABLE wasteful_layout (
-            enabled boolean,
-            id bigint NOT NULL,
-            priority boolean,
-            created_at timestamptz
-        );
-    """.trimIndent()
-
-    private val unknownTypeSql = """
-        CREATE TABLE embeddings (
-            embedding vector(768) NOT NULL,
-            id bigint NOT NULL
-        );
-    """.trimIndent()
+    private val migrations = "src/main/resources/db/migration"
+    private val optimal = "CREATE TABLE optimal (id bigint, created_at timestamptz, enabled boolean);"
+    private val wasteful = "CREATE TABLE account (enabled boolean, id bigint, priority boolean, created_at timestamptz);"
 
     private fun write(path: String, content: String) {
         val file = File(projectDir, path)
@@ -43,299 +26,273 @@ class RowdietPluginFunctionalTest {
         file.writeText(content)
     }
 
-    private fun writeProject(rowdietBlock: String) {
-        write("settings.gradle.kts", "rootProject.name = \"fixture\"\n")
-        write(
-            "build.gradle.kts",
-            """
-            plugins {
-                base
-                id("dev.rowdiet.rowdiet")
-            }
-            $rowdietBlock
-            """.trimIndent() + "\n",
-        )
+    private fun writeProject(rowdietBlock: String, dir: String = ".") {
+        write("$dir/settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+        write("$dir/build.gradle.kts", "plugins {\n    base\n    id(\"dev.rowdiet.rowdiet\")\n}\n$rowdietBlock\n")
     }
 
-    private fun runner(vararg args: String): GradleRunner = GradleRunner.create()
-        .withProjectDir(projectDir)
-        .withPluginClasspath()
-        .withArguments(*args)
-
-    private fun runnerAt(dir: File, environment: Map<String, String>, vararg args: String): GradleRunner =
+    private fun runner(vararg args: String, environment: Map<String, String> = mapOf(), dir: String = "."): GradleRunner =
         GradleRunner.create()
-            .withProjectDir(dir)
+            .withProjectDir(File(projectDir, dir))
             .withPluginClasspath()
             .withEnvironment(System.getenv() + environment)
-            .withArguments(*args)
+            // With file watching, a busy machine tells Gradle too late what a test has just written.
+            .withArguments(*args, "--no-watch-fs")
+
+    private fun BuildResult.outcome(): TaskOutcome? = task(":rowdietCheck")?.outcome
 
     @Test
-    fun `passes on optimal migrations and writes the report`() {
+    fun `fails with the report, and says how to leave out what has run`() {
         writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
-        val result = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
-        assertTrue(result.output.contains("rowdiet: 1 table(s) analyzed, 0 with avoidable waste (gate 0 B/row)"))
-        val report = File(projectDir, "build/reports/rowdiet/rowdiet.json")
-        assertTrue(report.exists())
-        assertTrue(report.readText().contains("\"gate_exceeded\":false"))
-    }
-
-    @Test
-    fun `fails the build on wasteful migrations with a readable report`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+        write("$migrations/V1__init.sql", wasteful)
         val result = runner("rowdietCheck").buildAndFail()
-        assertEquals(TaskOutcome.FAILED, result.task(":rowdietCheck")?.outcome)
-        assertTrue(result.output.contains("■ wasteful_layout (src/main/resources/db/migration/V1__init.sql:1)"))
-        assertTrue(result.output.contains("8 B/row avoidable"))
-        assertTrue(result.output.contains("order    : id, created_at, enabled, priority"))
-        assertTrue(result.output.contains("rowdiet: 1 table(s) over the fail-over gate"))
+        assertEquals(TaskOutcome.FAILED, result.outcome())
+        val expected = """
+            |> $migrations/V1__init.sql:1: account wastes about 8 bytes per row
+            |      fix: move priority above id
+            |
+            |  Postgres pads columns to align them, so their order changes the size of the rows (https://rowdiet.dev). Reordering is free until the migration has run in production.
+            |  To keep an order, add a comment to the statement: -- rowdiet:ignore <reason>
+            |  If these migrations have run in production already, leave them out: rowdiet { after = "1" }
+        """.trimMargin()
+        assertTrue(result.output.lines().joinToString("\n") { it.trimEnd() }.contains(expected), result.output)
+        assertTrue(File(projectDir, "build/reports/rowdiet/rowdiet.json").readText().contains("\"findings\":[{"))
     }
 
     @Test
-    fun `failOver threshold is respected`() {
-        writeProject("rowdiet { failOver = 8 }")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        val passing = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, passing.task(":rowdietCheck")?.outcome)
-        writeProject("rowdiet { failOver = 7 }")
-        val failing = runner("rowdietCheck").buildAndFail()
-        assertTrue(failing.output.contains("rowdiet: 1 table(s) over the fail-over gate"))
-    }
-
-    @Test
-    fun `assumeTypes teach unknown column types`() {
-        writeProject("rowdiet { assumeTypes.put(\"vector\", \"fixed:16:d\") }")
-        write("src/main/resources/db/migration/V1__init.sql", unknownTypeSql)
-        val taught = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, taught.task(":rowdietCheck")?.outcome)
-        assertTrue(File(projectDir, "build/reports/rowdiet/rowdiet.json").readText().contains("\"tier\":\"exact\""))
+    fun `is quiet when nothing has to move`() {
         writeProject("")
-        val untaught = runner("rowdietCheck").buildAndFail()
-        assertEquals(TaskOutcome.FAILED, untaught.task(":rowdietCheck")?.outcome)
-        assertTrue(File(projectDir, "build/reports/rowdiet/rowdiet.json").readText().contains("\"tier\":\"estimate\""))
+        write("$migrations/V1__init.sql", optimal)
+        val result = runner("rowdietCheck").build()
+        assertEquals(TaskOutcome.SUCCESS, result.outcome())
+        assertFalse(result.output.contains("ok: "), result.output)
+        assertTrue(File(projectDir, "build/reports/rowdiet/rowdiet.json").readText().contains("\"findings\":[]"))
+        val info = runner("rowdietCheck", "--info", "--rerun-tasks").build()
+        assertTrue(info.output.contains("ok: 1 new table in 1 migration"), info.output)
     }
 
     @Test
-    fun `check lifecycle task runs rowdietCheck`() {
+    fun `after leaves out what has run`() {
+        writeProject("rowdiet { after = \"1\" }")
+        write("$migrations/V1__init.sql", wasteful)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        write("$migrations/V2__more.sql", wasteful.replace("account", "payment"))
+        val result = runner("rowdietCheck").buildAndFail()
+        assertTrue(result.output.contains("V2__more.sql:1: payment wastes about 8 bytes per row"), result.output)
+        assertFalse(result.output.contains("account wastes"), result.output)
+        assertTrue(result.output.contains("leave them out: rowdiet { after = \"2\" }"), result.output)
+        writeProject("rowdiet { after = \"3\" }")
+        val pastTheEnd = runner("rowdietCheck").buildAndFail()
+        assertTrue(pastTheEnd.output.contains("> rowdiet: nothing to check after 3, the newest migration is 2"))
+        assertFalse(File(projectDir, "build/reports/rowdiet/rowdiet.json").exists())
+    }
+
+    @Test
+    fun `a new start or a new version is a reason to check again`() {
+        writeProject("rowdiet { after = \"1\" }")
+        write("$migrations/V1__init.sql", wasteful)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
         writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        val result = runner("check").buildAndFail()
-        assertEquals(TaskOutcome.FAILED, result.task(":rowdietCheck")?.outcome)
+        assertEquals(TaskOutcome.FAILED, runner("rowdietCheck").buildAndFail().outcome())
+        writeProject("rowdiet { after = \"1\" }")
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        File(projectDir, "$migrations/V1__init.sql").renameTo(File(projectDir, "$migrations/V2__init.sql"))
+        assertEquals(TaskOutcome.FAILED, runner("rowdietCheck").buildAndFail().outcome())
+    }
+
+    @Test
+    fun `a folder can carry the version`() {
+        writeProject("rowdiet { after = \"1\" }")
+        write("$migrations/1_init/up.sql", wasteful)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        File(projectDir, "$migrations/1_init").renameTo(File(projectDir, "$migrations/2_init"))
+        assertEquals(TaskOutcome.FAILED, runner("rowdietCheck").buildAndFail().outcome())
+    }
+
+    @Test
+    fun `migrations in subfolders count`() {
+        writeProject("")
+        write("$migrations/2026/V1__init.sql", optimal)
+        assertTrue(runner("rowdietCheck", "--info").build().output.contains("ok: 1 new table in 1 migration"))
+        write("$migrations/2027/V2__account.SQL", wasteful)
+        val result = runner("rowdietCheck").buildAndFail()
+        assertTrue(result.output.contains("> $migrations/2027/V2__account.SQL:1: account wastes"), result.output)
+    }
+
+    @Test
+    fun `a warning comes with each run`() {
+        writeProject("")
+        write("$migrations/V1__broken.sql", "CREATE TABLE broken (id bigint,;\n")
+        repeat(2) {
+            val result = runner("clean", "rowdietCheck", "--configuration-cache", "--build-cache").build()
+            assertEquals(TaskOutcome.SUCCESS, result.outcome())
+            assertTrue(result.output.contains("$migrations/V1__broken.sql:1: warning: table broken is not checked"))
+            assertTrue(result.output.contains("leave them out: rowdiet { after = \"1\" }"), result.output)
+        }
+        write("$migrations/V1__broken.sql", optimal)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        assertEquals(TaskOutcome.UP_TO_DATE, runner("rowdietCheck").build().outcome())
+    }
+
+    @Test
+    fun `another task checks another sequence of versions`() {
+        val ledger = """
+            rowdiet { after = "1" }
+            tasks.register<dev.rowdiet.gradle.RowdietCheckTask>("rowdietCheckLedger") {
+                migrationDirs.setFrom("db/ledger")
+                after = "0"
+            }
+        """.trimIndent()
+        writeProject(ledger)
+        write("$migrations/V1__init.sql", wasteful)
+        write("db/ledger/V1__init.sql", optimal)
+        val passed = runner("check", "--configuration-cache").build()
+        assertEquals(TaskOutcome.SUCCESS, passed.task(":rowdietCheckLedger")?.outcome)
+        assertTrue(File(projectDir, "build/reports/rowdiet/rowdietCheckLedger.json").exists())
+        write("db/ledger/V1__init.sql", wasteful)
+        val failed = runner("check", "--configuration-cache").buildAndFail()
+        assertTrue(failed.output.contains("> db/ledger/V1__init.sql:1: account wastes"), failed.output)
+        assertTrue(failed.output.contains("leave them out: after = \"1\" in the task rowdietCheckLedger"), failed.output)
+    }
+
+    @Test
+    fun `assumeTypes teach unknown types`() {
+        write("$migrations/V1__init.sql", "CREATE TABLE t (a boolean, v embedding, b boolean, w embedding);")
+        writeProject("")
+        assertTrue(runner("rowdietCheck").build().output.contains("type embedding is unknown"))
+        writeProject("rowdiet { assumeTypes.put(\"embedding\", \"fixed:16:c\") }")
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        writeProject("rowdiet { assumeTypes.put(\"embedding\", \"fixed:16:d\") }")
+        assertTrue(runner("rowdietCheck").buildAndFail().output.contains("fix: move b above v"))
+    }
+
+    @Test
+    fun `check runs rowdietCheck, also in a project without another plugin`() {
+        writeProject("")
+        write("$migrations/V1__init.sql", wasteful)
+        assertEquals(TaskOutcome.FAILED, runner("check").buildAndFail().outcome())
+        for (plugins in listOf("id(\"dev.rowdiet.rowdiet\")", "id(\"dev.rowdiet.rowdiet\"); java")) {
+            write("build.gradle.kts", "plugins { $plugins }\n")
+            assertEquals(TaskOutcome.FAILED, runner("check").buildAndFail().outcome(), plugins)
+        }
     }
 
     @Test
     fun `custom migrationDirs replace the convention`() {
         writeProject("rowdiet { migrationDirs.setFrom(\"db/changes\") }")
-        write("db/changes/V1__init.sql", wastefulSql)
-        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
+        write("db/changes/V1__init.sql", wasteful)
+        write("$migrations/V1__init.sql", optimal)
         val result = runner("rowdietCheck").buildAndFail()
-        assertTrue(result.output.contains("■ wasteful_layout (db/changes/V1__init.sql:1)"))
+        assertTrue(result.output.contains("> db/changes/V1__init.sql:1: account wastes about 8 bytes per row"))
     }
 
     @Test
-    fun `pg-exact backend is selectable and parses what sqlparser skips`() {
-        writeProject("rowdiet { parser = \"pg-exact\" }")
-        write(
-            "src/main/resources/db/migration/V1__booking.sql",
-            "CREATE TABLE booking (room int NOT NULL, during tsrange NOT NULL,"
-                + " EXCLUDE USING gist (room WITH =, during WITH &&));\n",
-        )
-        val result = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
-        assertTrue(result.output.contains("rowdiet: 1 table(s) analyzed, 0 with avoidable waste"))
-        val report = File(projectDir, "build/reports/rowdiet/rowdiet.json").readText()
-        assertTrue(report.contains("\"parser\":\"pg-exact\""))
-        assertTrue(report.contains("\"booking\""))
+    fun `a folder can join a convention that is not there`() {
+        writeProject("rowdiet {\n    migrationDirs.from(\"db/changes\")\n    reportFile = file(\"report.json\")\n}")
+        write("db/changes/V1__init.sql", optimal)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        assertTrue(File(projectDir, "report.json").readText().contains("db/changes/V1__init.sql"))
     }
 
     @Test
-    fun `baseline freezes existing debt and gates only new violations`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        runner("rowdietCheck").buildAndFail()
-        val generate = runner("rowdietBaseline").build()
-        assertEquals(TaskOutcome.SUCCESS, generate.task(":rowdietBaseline")?.outcome)
-        val baseline = File(projectDir, "rowdiet-baseline.json")
-        assertTrue(baseline.readText().contains("\"wasteful_layout\""))
-        assertTrue(baseline.readText().contains("\"layout\": \"f1c,f8d,f1c,f8d\""))
-        val frozen = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, frozen.task(":rowdietCheck")?.outcome)
-        assertTrue(frozen.output.contains("1 baselined"))
-        write(
-            "src/main/resources/db/migration/V2__more.sql",
-            "CREATE TABLE fresh_offender (flag boolean, id bigint NOT NULL,"
-                + " extra boolean, created_at timestamptz);\n",
-        )
-        val regressed = runner("rowdietCheck").buildAndFail()
-        assertTrue(regressed.output.contains("rowdiet: 1 table(s) over the fail-over gate"))
-        assertTrue(regressed.output.contains("fresh_offender"))
-    }
-
-    @Test
-    fun `grown tables are gated and accepted surgically`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        runner("rowdietBaseline").build()
-        write(
-            "src/main/resources/db/migration/V2__grow.sql",
-            "ALTER TABLE wasteful_layout ADD COLUMN flag boolean;\n"
-                + "ALTER TABLE wasteful_layout ADD COLUMN big bigint;\n",
-        )
-        val grown = runner("rowdietCheck").buildAndFail()
-        assertTrue(grown.output.contains("grown since baseline"))
-        val accept = runner("rowdietBaseline", "--accept=wasteful_layout").build()
-        assertEquals(TaskOutcome.SUCCESS, accept.task(":rowdietBaseline")?.outcome)
-        assertTrue(File(projectDir, "rowdiet-baseline.json").readText()
-            .contains("\"layout\": \"f1c,f8d,f1c,f8d,f1c,f8d\""))
-        val accepted = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, accepted.task(":rowdietCheck")?.outcome)
-    }
-
-    @Test
-    fun `orphaned baseline entries are surfaced`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
-        write(
-            "rowdiet-baseline.json",
-            "{\n  \"rowdiet\": \"test\",\n  \"fail_over\": 0,\n  \"tables\": {\n"
-                + "    \"ghost\": {\n      \"bytes\": 4,\n      \"layout\": \"f8d\"\n    }\n  }\n}\n",
-        )
-        val result = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
-        assertTrue(result.output.contains("baseline entries without a matching table (renamed or dropped): ghost"))
-    }
-
-    @Test
-    fun `failOnDegraded gates skipped statements`() {
-        writeProject("rowdiet { failOnDegraded = true }")
-        write("src/main/resources/db/migration/V1__broken.sql", "CREATE TABLE broken (id bigint,;\n")
-        val strict = runner("rowdietCheck").buildAndFail()
-        assertTrue(strict.output.contains("degraded analysis"))
-        writeProject("")
-        val lenient = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, lenient.task(":rowdietCheck")?.outcome)
-    }
-
-    @Test
-    fun `mixed-case sql extension is tracked and gated, not silently skipped`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.Sql", wastefulSql)
-        val result = runner("rowdietCheck").buildAndFail()
-        assertEquals(TaskOutcome.FAILED, result.task(":rowdietCheck")?.outcome)
-        assertTrue(result.output.contains("wasteful_layout"))
-    }
-
-    @Test
-    fun `check wiring works for a lifecycle-base-only project`() {
-        write("settings.gradle.kts", "rootProject.name = \"fixture\"\n")
-        write(
-            "build.gradle.kts",
-            "plugins {\n    `lifecycle-base`\n    id(\"dev.rowdiet.rowdiet\")\n}\n",
-        )
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
+    fun `modules name their migrations from the root of the build`() {
+        write("settings.gradle.kts", "rootProject.name = \"fixture\"\ninclude(\"app\")\n")
+        write("app/build.gradle.kts", "plugins {\n    base\n    id(\"dev.rowdiet.rowdiet\")\n}\n")
+        write("app/$migrations/V1__init.sql", wasteful)
         val result = runner("check").buildAndFail()
-        assertEquals(TaskOutcome.FAILED, result.task(":rowdietCheck")?.outcome)
+        assertTrue(result.output.contains("> app/$migrations/V1__init.sql:1: account wastes"), result.output)
     }
 
     @Test
-    fun `reordering migrationDirs re-runs the task instead of staying up to date`() {
+    fun `reads what only postgres knows`() {
+        writeProject("")
+        val excluded = "CREATE TABLE booking (a boolean, room bigint, b boolean, during tsrange," +
+            " created_at timestamptz, EXCLUDE USING gist (room WITH =, during WITH &&));"
+        write("$migrations/V1__booking.sql", excluded)
+        assertTrue(runner("rowdietCheck").buildAndFail().output.contains("booking wastes about"))
+    }
+
+    @Test
+    fun `a mixed-case sql extension is tracked and checked`() {
+        writeProject("")
+        write("$migrations/V1__init.Sql", wasteful)
+        assertEquals(TaskOutcome.FAILED, runner("rowdietCheck").buildAndFail().outcome())
+    }
+
+    @Test
+    fun `a changed order of migrationDirs re-runs the task`() {
         writeProject("rowdiet { migrationDirs.setFrom(\"a\", \"b\") }")
         write("a/V1__create.sql", "CREATE TABLE t (id bigint NOT NULL);\n")
         write("b/V2__alter.sql", "ALTER TABLE t ADD COLUMN flag boolean;\n")
-        val first = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, first.task(":rowdietCheck")?.outcome)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
         writeProject("rowdiet { migrationDirs.setFrom(\"b\", \"a\") }")
+        assertNotEquals(TaskOutcome.UP_TO_DATE, runner("rowdietCheck").build().outcome())
+    }
+
+    @Test
+    fun `dot-directories are skipped by the fingerprint and by the analysis`() {
+        writeProject("")
+        write("$migrations/V1__init.sql", optimal)
+        write("$migrations/.backup/V9__old.sql", wasteful)
+        write("$migrations/.hidden.sql", wasteful)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck").build().outcome())
+        write("$migrations/.backup/V9__old.sql", optimal)
+        assertEquals(TaskOutcome.UP_TO_DATE, runner("rowdietCheck").build().outcome())
+    }
+
+    @Test
+    fun `the default directory may be missing, and the build says so once`() {
+        writeProject("")
+        val message = "rowdiet: nothing to check, there are no .sql files in "
+        assertTrue(runner("rowdietCheck").build().output.contains(message))
         val second = runner("rowdietCheck").build()
-        assertNotEquals(TaskOutcome.UP_TO_DATE, second.task(":rowdietCheck")?.outcome)
+        assertEquals(TaskOutcome.UP_TO_DATE, second.outcome())
+        assertFalse(second.output.contains(message), second.output)
+        write("$migrations/V1__init.sql", wasteful)
+        assertEquals(TaskOutcome.FAILED, runner("rowdietCheck").buildAndFail().outcome())
     }
 
     @Test
-    fun `dot-directories are skipped by both the fingerprint and the analysis`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
-        write("src/main/resources/db/migration/.backup/V9__old.sql", wastefulSql)
-        write("src/main/resources/db/migration/.hidden.sql", wastefulSql)
-        val result = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.SUCCESS, result.task(":rowdietCheck")?.outcome)
-        assertTrue(result.output.contains("1 table(s) analyzed"))
+    fun `a configured directory without migrations is an error`() {
+        writeProject("rowdiet { migrationDirs.setFrom(\"db/migratoin\") }")
+        write("db/migration/V1__init.sql", optimal)
+        assertTrue(runner("rowdietCheck").buildAndFail().output.contains("> not a directory: "))
+        File(projectDir, "db/migratoin").mkdirs()
+        assertTrue(runner("rowdietCheck").buildAndFail().output.contains("> no .sql files in "))
+        writeProject("rowdiet { migrationDirs.setFrom() }")
+        assertTrue(runner("rowdietCheck").buildAndFail().output.contains("> no migration directory is given"))
     }
 
     @Test
-    fun `no sql files anywhere skips the task`() {
-        writeProject("")
-        val result = runner("rowdietCheck").build()
-        assertEquals(TaskOutcome.NO_SOURCE, result.task(":rowdietCheck")?.outcome)
+    fun `github actions gets annotations with paths from the checkout`() {
+        writeProject("", dir = "services/app")
+        write("services/app/$migrations/V1__init.sql", wasteful)
+        val environment = mapOf("GITHUB_ACTIONS" to "true", "GITHUB_WORKSPACE" to projectDir.absolutePath)
+        val result = runner("rowdietCheck", environment = environment, dir = "services/app").buildAndFail()
+        val path = "services/app/$migrations/V1__init.sql"
+        val command = "::error file=$path,line=1,title=rowdiet::$path:1: account wastes about 8 bytes per row%0A" +
+            "    fix: move priority above id%0A"
+        assertEquals(1, result.output.lines().count { it.startsWith(command) }, result.output)
+        val outside = runner("rowdietCheck", dir = "services/app").buildAndFail()
+        assertFalse(outside.output.contains("::error"), outside.output)
     }
 
     @Test
-    fun `emits workflow commands and a step summary under github actions`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        val summary = File(projectDir, "step-summary.md")
-        val environment = mapOf(
-            "GITHUB_ACTIONS" to "true",
-            "GITHUB_WORKSPACE" to projectDir.absolutePath,
-            "GITHUB_STEP_SUMMARY" to summary.absolutePath,
-        )
-        val result = runnerAt(projectDir, environment, "rowdietCheck").buildAndFail()
-        assertTrue(result.output.contains(
-            "::error file=src/main/resources/db/migration/V1__init.sql,line=1,title=rowdiet::"
-                + "table wasteful_layout: 8 B/row avoidable"))
-        val markdown = summary.readText()
-        assertTrue(markdown.startsWith("### rowdiet"))
-        assertTrue(markdown.contains("| `wasteful_layout` | new violation | 8 | — |"))
+    fun `the kotlin inside gradle 8 can read the plugin`() {
+        val classpath = GradleRunner.create().withPluginClasspath().pluginClasspath
+        assertTrue(classpath.none { it.name.startsWith("kotlin-stdlib") }, "$classpath")
+        val loader = URLClassLoader(classpath.map { it.toURI().toURL() }.toTypedArray(), javaClass.classLoader)
+        val metadata = loader.loadClass("dev.rowdiet.gradle.RowdietExtension").getAnnotation(Metadata::class.java)
+        assertEquals(listOf(2, 0), metadata.metadataVersion.take(2))
     }
 
     @Test
-    fun `github paths are repo-root-relative in monorepo layouts`() {
-        val moduleDir = File(projectDir, "services/app")
-        write("services/app/settings.gradle.kts", "rootProject.name = \"fixture\"\n")
-        write(
-            "services/app/build.gradle.kts",
-            "plugins {\n    base\n    id(\"dev.rowdiet.rowdiet\")\n}\n",
-        )
-        write("services/app/src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        val environment = mapOf(
-            "GITHUB_ACTIONS" to "true",
-            "GITHUB_WORKSPACE" to projectDir.absolutePath,
-        )
-        val result = runnerAt(moduleDir, environment, "rowdietCheck").buildAndFail()
-        assertTrue(result.output.contains(
-            "::error file=services/app/src/main/resources/db/migration/V1__init.sql,line=1,"))
-    }
-
-    @Test
-    fun `github output stays quiet when off or outside actions`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        val outsideActions = runnerAt(projectDir, mapOf("GITHUB_ACTIONS" to "false"), "rowdietCheck").buildAndFail()
-        assertTrue(!outsideActions.output.contains("::error"))
-        writeProject("rowdiet { githubOutput = \"off\" }")
-        val disabled = runnerAt(projectDir, mapOf("GITHUB_ACTIONS" to "true"), "rowdietCheck").buildAndFail()
-        assertTrue(!disabled.output.contains("::error"))
-    }
-
-    @Test
-    fun `configuration cache is reused and the task goes up to date`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", optimalSql)
-        val first = runner("rowdietCheck", "--configuration-cache").build()
-        assertEquals(TaskOutcome.SUCCESS, first.task(":rowdietCheck")?.outcome)
+    fun `the configuration cache is reused and the task goes up to date`() {
+        writeProject("rowdiet { after = \"0\" }")
+        write("$migrations/V1__init.sql", optimal)
+        assertEquals(TaskOutcome.SUCCESS, runner("rowdietCheck", "--configuration-cache").build().outcome())
         val second = runner("rowdietCheck", "--configuration-cache").build()
         assertTrue(second.output.contains("Reusing configuration cache."))
-        assertEquals(TaskOutcome.UP_TO_DATE, second.task(":rowdietCheck")?.outcome)
-    }
-
-    @Test
-    fun `rowdietBaseline is configuration-cache compatible`() {
-        writeProject("")
-        write("src/main/resources/db/migration/V1__init.sql", wastefulSql)
-        val first = runner("rowdietBaseline", "--configuration-cache").build()
-        assertEquals(TaskOutcome.SUCCESS, first.task(":rowdietBaseline")?.outcome)
-        assertTrue(File(projectDir, "rowdiet-baseline.json").exists())
-        val second = runner("rowdietBaseline", "--configuration-cache").build()
-        assertTrue(second.output.contains("Reusing configuration cache."))
+        assertEquals(TaskOutcome.UP_TO_DATE, second.outcome())
     }
 }

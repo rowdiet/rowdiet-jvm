@@ -5,220 +5,155 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.rowdiet.internal.ModelParser;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.OptionalLong;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-/** Expected numbers come from the rowdiet CLI (sqlparser backend) run over the same fixtures. */
 class RowdietAnalyzeTest {
     private static final Path FIXTURES = Path.of("src", "test", "resources", "fixtures");
+    private static final String WASTEFUL = "CREATE TABLE t (a boolean, b bigint, c boolean, d bigint);";
 
-    private static RowdietConfig gated() {
-        return RowdietConfig.builder().failOver(0).build();
+    private static Analysis analyze(RowdietConfig config, String... migrations) {
+        SqlSource[] sources = new SqlSource[migrations.length];
+        for (int i = 0; i < migrations.length; i++) {
+            sources[i] = new SqlSource("V" + (i + 1) + ".sql", migrations[i]);
+        }
+        return Rowdiet.analyzeSources(List.of(sources), config);
+    }
+
+    private static RowdietConfig after(String version) {
+        return RowdietConfig.builder().after(version).build();
     }
 
     @Test
-    void optimalTableHasNoAvoidablePadding() {
-        Analysis analysis = Rowdiet.analyze(List.of(FIXTURES.resolve("optimal")), gated());
-        assertFalse(analysis.gateExceeded());
-        assertEquals("sqlparser", analysis.parser());
-        assertFalse(analysis.rowdietVersion().isEmpty());
-        assertEquals(OptionalLong.of(0), analysis.failOver());
-        assertEquals(1, analysis.tables().size());
-        TableReport table = analysis.tables().get(0);
-        assertEquals("optimal_layout", table.name());
-        assertEquals(Tier.EXACT, table.tier());
-        assertEquals(0, table.avoidableBytesPerRow());
-        assertEquals(List.of(), analysis.notes());
+    void aWastefulMigrationIsAFinding() {
+        Analysis analysis = Rowdiet.analyze(FIXTURES.resolve("wasteful"));
+        assertEquals(1, analysis.findings().size());
+        Finding finding = analysis.findings().get(0);
+        String file = FIXTURES.resolve("wasteful/V1__init.sql").toString().replace('\\', '/');
+        assertEquals(file + ":1", finding.origin().toString());
+        assertEquals("account", finding.table());
+        assertFalse(finding.added());
+        assertEquals(14.0, finding.bytesPerRow());
+        assertEquals("move id, created_at above enabled", finding.fix());
+        assertEquals(List.of("id", "created_at", "enabled", "priority"), finding.order());
+        assertEquals(Optional.of("1"), analysis.cleanAfter());
+        assertTrue(analysis.text().startsWith(
+                file + ":1: account wastes about 14 bytes per row\n    fix: move id, created_at above enabled\n\n"));
+        assertTrue(analysis.github().startsWith("::error file=" + file + ",line=1,title=rowdiet::"));
     }
 
     @Test
-    void wastefulTableFoldsAltersAndMatchesCliNumbers() {
-        Analysis analysis = Rowdiet.analyze(List.of(FIXTURES.resolve("wasteful")), gated());
-        assertTrue(analysis.gateExceeded());
-        TableReport table = analysis.tables().get(0);
-        assertEquals("wasteful_layout", table.name());
-        assertEquals("wasteful_layout", table.display());
-        assertEquals(0, table.droppedColumns());
-        assertEquals("V1__init.sql", table.origin().source());
-        assertEquals(1, table.origin().line());
-        assertEquals(4, table.natts());
-        assertEquals(Tier.EXACT, table.tier());
-        assertEquals(8, table.avoidableBytesPerRow());
-        assertEquals(14, table.current().padding());
-        assertEquals(OptionalLong.of(56), table.current().footprint());
-        assertEquals(OptionalLong.of(136), table.current().rowsPerPage());
-        assertEquals(0, table.suggested().padding());
-        assertEquals(OptionalLong.of(48), table.suggested().footprint());
-        assertEquals(OptionalLong.of(157), table.suggested().rowsPerPage());
-        assertEquals(List.of("id", "created_at", "enabled", "priority"), table.suggestedOrder());
-        assertEquals(2, table.alteredIn().size());
-        assertEquals("V2__add_columns.sql", table.alteredIn().get(0).source());
-        assertTrue(table.anyNullable());
-        ColumnReport enabled = table.columns().get(0);
-        assertEquals("enabled", enabled.name());
-        assertTrue(enabled.kind() instanceof ColumnKind.Fixed);
-        assertEquals(1, ((ColumnKind.Fixed) enabled.kind()).len());
-        assertEquals(Align.CHAR, enabled.kind().align());
-        ColumnReport id = table.columns().get(1);
-        assertEquals(7, id.padBefore());
-        assertEquals(8, id.offset());
-        assertTrue(id.notNull());
-        assertEquals(Align.DOUBLE, id.kind().align());
+    void severalDirectoriesFormOneSequence(@TempDir Path dir) throws IOException {
+        Path first = Files.createDirectories(dir.resolve("first"));
+        Path second = Files.createDirectories(dir.resolve("second"));
+        Files.writeString(second.resolve("V1.sql"), "CREATE TABLE t (id bigint);");
+        Files.writeString(first.resolve("V2.sql"), "ALTER TABLE t ADD COLUMN a boolean, ADD COLUMN b bigint,"
+                + " ADD COLUMN c boolean, ADD COLUMN d bigint;");
+        Analysis analysis = Rowdiet.analyze(List.of(first, second), after("1"));
+        assertEquals(1, analysis.findings().size(), analysis.text());
+        assertTrue(analysis.findings().get(0).added());
     }
 
     @Test
-    void brokenSqlYieldsSkippedStatementNoteNotException() {
-        Analysis analysis = Rowdiet.analyze(List.of(FIXTURES.resolve("broken")), gated());
-        assertFalse(analysis.gateExceeded());
-        assertEquals(1, analysis.tables().size());
-        assertEquals("fine_layout", analysis.tables().get(0).name());
-        assertEquals(1, analysis.notes().size());
-        Note note = analysis.notes().get(0);
-        assertEquals(NoteKind.SKIPPED_STATEMENT, note.kind());
-        assertEquals("V1__broken.sql", note.origin().source());
-        assertEquals(1, note.origin().line());
-        assertTrue(note.detail().contains("table not analyzed"));
+    void aCleanDirectoryHasNoFindings() {
+        Analysis analysis = Rowdiet.analyze(FIXTURES.resolve("optimal"));
+        assertEquals(List.of(), analysis.findings());
+        assertEquals("ok: 1 new table in 1 migration\n", analysis.text());
+        assertTrue(analysis.clean());
+        assertTrue(analysis.rawJson().contains("\"name\":\"optimal_layout\""));
     }
 
     @Test
-    void unknownTypeIsAssumedListedAndRendered() {
-        Analysis analysis = Rowdiet.analyze(List.of(FIXTURES.resolve("unknown")), gated());
-        assertTrue(analysis.gateExceeded());
-        TableReport table = analysis.tables().get(0);
-        assertEquals(Tier.ESTIMATE, table.tier());
-        assertEquals(4, table.avoidableBytesPerRow());
-        assertEquals(List.of("frobnicator_state"), table.assumedTypes());
-        assertEquals(NoteKind.UNKNOWN_TYPE, analysis.notes().get(0).kind());
-        ColumnReport state = table.columns().get(0);
-        assertFalse(state.knownType());
-        assertTrue(state.kind() instanceof ColumnKind.Varlena);
-        assertFalse(table.current().footprint().isPresent());
-        String report = TextReport.render(analysis);
-        assertTrue(report.contains("⚠ assumed varlena/int-aligned"));
-        assertTrue(report.contains("FAIL: 1 table(s) over the fail-over gate"));
+    void afterLeavesOutWhatHasRun() {
+        assertEquals(1, analyze(after("0"), WASTEFUL, "SELECT 1").findings().size());
+        assertEquals(
+                "ok: no columns to check in 1 migration after 1\n",
+                analyze(after("1"), WASTEFUL, "SELECT 1").text());
+        assertEquals("ok: no migrations after 2\n", analyze(after("2"), WASTEFUL, "SELECT 1").text());
+        RowdietException pastTheEnd =
+                assertThrows(RowdietException.class, () -> analyze(after("3"), WASTEFUL, "SELECT 1"));
+        assertEquals("rowdiet: nothing to check after 3, the newest migration is 2", pastTheEnd.getMessage());
     }
 
     @Test
-    void assumeTypesTeachUnknownColumns() {
-        RowdietConfig taught = RowdietConfig.builder().failOver(0).assumeType("vector", "fixed:16:d").build();
-        Analysis withAssume = Rowdiet.analyze(List.of(FIXTURES.resolve("assumed")), taught);
-        assertFalse(withAssume.gateExceeded());
-        assertEquals(Tier.EXACT, withAssume.tables().get(0).tier());
-        assertEquals(0, withAssume.tables().get(0).avoidableBytesPerRow());
-        Analysis withoutAssume = Rowdiet.analyze(List.of(FIXTURES.resolve("assumed")), gated());
-        assertTrue(withoutAssume.gateExceeded());
-        assertEquals(Tier.ESTIMATE, withoutAssume.tables().get(0).tier());
-        assertEquals(4, withoutAssume.tables().get(0).avoidableBytesPerRow());
+    void theReportCanEndWithTheWayToStartLater() {
+        Analysis analysis = analyze(RowdietConfig.defaults(), WASTEFUL);
+        String hint = "If these migrations have run in production already, leave them out: after 1\n";
+        assertEquals(analysis.text() + hint, analysis.text(version -> "after " + version));
+        Analysis unversioned =
+                Rowdiet.analyzeSources(List.of(new SqlSource("init.sql", WASTEFUL)), RowdietConfig.defaults());
+        assertEquals(unversioned.text(), unversioned.text(version -> "after " + version));
     }
 
     @Test
-    void tableNamesAreFoldKeysWithDisplayPreserved() {
-        Analysis analysis = Rowdiet.analyzeSources(
-                List.of(new SqlSource(
-                        "V1__init.sql",
-                        "CREATE TABLE MyCamel (enabled boolean, id bigint NOT NULL);"
-                                + " CREATE TABLE \"Quoted\" (enabled boolean, id bigint NOT NULL);")),
-                gated());
-        TableReport camel = analysis.tables().get(0);
-        assertEquals("mycamel", camel.name());
-        assertEquals("MyCamel", camel.display());
-        TableReport quoted = analysis.tables().get(1);
-        assertEquals("Quoted", quoted.name());
-        assertEquals("\"Quoted\"", quoted.display());
+    void anUnreadableTableWarns() {
+        String broken = "CREATE TABLE broken (id bigint,;";
+        Analysis analysis = analyze(RowdietConfig.defaults(), broken);
+        assertEquals(List.of(), analysis.findings());
+        assertTrue(analysis.text().startsWith("V1.sql:1: warning: table broken is not checked"), analysis.text());
+        assertTrue(analysis.text().contains("\nno findings, but 1 warning in 1 migration\n"), analysis.text());
+        assertFalse(analysis.clean());
+        assertEquals(1, analyze(RowdietConfig.defaults(), broken + WASTEFUL).findings().size());
     }
 
     @Test
-    void degradedAnalysisWarnsByDefaultAndGatesWhenStrict() {
-        List<SqlSource> sources = List.of(
-                new SqlSource("V1__bad.sql", "CREATE TABLE broken (id bigint,;"),
-                new SqlSource("V2__ok.sql", "CREATE TABLE fine (id bigint NOT NULL);"));
-        Analysis lenient = Rowdiet.analyzeSources(sources, gated());
-        assertFalse(lenient.gateExceeded());
-        GateResult gate = lenient.gate().orElseThrow();
-        assertTrue(gate.degraded());
-        assertEquals(1, gate.skippedStatements());
-        assertEquals(0, gate.incompleteTables());
-        assertTrue(TextReport.render(lenient)
-                .contains("degraded: 1 statement(s) skipped, 0 table(s) incomplete"));
-        Analysis strict = Rowdiet.analyzeSources(
-                sources, RowdietConfig.builder().failOver(0).failOnDegraded(true).build());
-        assertTrue(strict.gateExceeded());
-        assertTrue(TextReport.render(strict).contains("FAIL: degraded analysis (failOnDegraded)"));
+    void namesAndFractionsArriveAsTheyAre(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("V1.sql"), "CREATE TABLE \"größe\" (a text, b bigint, c text, d smallint);");
+        Finding finding = Rowdiet.analyze(dir).findings().get(0);
+        assertEquals("größe", finding.table());
+        assertEquals(3.5, finding.bytesPerRow());
+        assertEquals(finding.origin() + ": größe: " + finding.fix(), finding.toString());
     }
 
     @Test
-    void degradedHintClauseTogglesWhileTheAggregateLineAlwaysShows() {
-        Analysis analysis = Rowdiet.analyzeSources(
-                List.of(new SqlSource("V1__tmpl.sql", "CREATE TABLE child_tmpl (LIKE never_seen_parent);")),
-                gated());
-        GateResult gate = analysis.gate().orElseThrow();
-        assertTrue(gate.degraded());
-        assertEquals(1, gate.incompleteTables());
-        String aggregate = "degraded: 0 statement(s) skipped, 1 table(s) incomplete";
-        String clause = " — enable failOnDegraded to gate on this";
-        String warn = TextReport.render(analysis, false);
-        String strict = TextReport.render(analysis, true);
-        assertTrue(warn.contains(aggregate + clause), warn);
-        assertTrue(strict.contains(aggregate), strict);
-        assertFalse(strict.contains(clause), strict);
+    void deeplyNestedSqlIsAWarning() {
+        String nested = "CREATE TABLE country AS SELECT 1" + " UNION ALL SELECT 1".repeat(5000) + ";";
+        Analysis analysis = analyze(RowdietConfig.defaults(), nested + WASTEFUL);
+        assertEquals(1, analysis.findings().size());
+        assertTrue(analysis.text().contains("table country is not checked"), analysis.text());
     }
 
     @Test
-    void analyzeSourcesUsesGivenNames() {
-        Analysis analysis = Rowdiet.analyzeSources(
-                List.of(new SqlSource("inline.sql", "CREATE TABLE t (id bigint NOT NULL);")),
-                RowdietConfig.defaults());
-        assertEquals("inline.sql", analysis.tables().get(0).origin().source());
-        assertFalse(analysis.failOver().isPresent());
-        assertFalse(analysis.gateExceeded());
+    void readsWhatOnlyPostgresKnows() {
+        String migration = "CREATE TABLE booking (a boolean, room bigint, b boolean, during tsrange,"
+                + " created_at timestamptz, EXCLUDE USING gist (room WITH =, during WITH &&));";
+        Analysis analysis = analyze(RowdietConfig.defaults(), migration);
+        assertEquals("booking", analysis.findings().get(0).table());
     }
 
     @Test
-    void moduleErrorEnvelopeBecomesException() {
-        String output = Rowdiet.lintJson("not json");
-        assertTrue(output.contains("\"error\""));
-        RowdietException e = assertThrows(RowdietException.class, () -> ModelParser.parse(output));
-        assertTrue(e.getMessage().contains("bad input JSON"));
+    void assumeTypesTeachUnknownTypes() {
+        String migration = "CREATE TABLE t (a boolean, v embedding, b boolean, w embedding);";
+        assertTrue(analyze(RowdietConfig.defaults(), migration).text().contains("type embedding is unknown"));
+        RowdietConfig taught = RowdietConfig.builder().assumeType("embedding", "fixed:16:d").build();
+        assertEquals(List.of("a", "b", "v", "w"), analyze(taught, migration).findings().get(0).order());
     }
 
     @Test
-    void missingBackendGivesActionableError() {
-        RowdietConfig pgExact = RowdietConfig.builder().parser(RowdietConfig.PARSER_PG_EXACT).build();
-        RowdietException e = assertThrows(
-                RowdietException.class,
-                () -> Rowdiet.analyzeSources(
-                        List.of(new SqlSource("V1__x.sql", "CREATE TABLE t (id bigint);")),
-                        pgExact));
-        assertTrue(e.getMessage().contains("no 'pg-exact' backend"));
-        assertTrue(e.getMessage().contains("available: [sqlparser]"));
-        assertTrue(e.getMessage().contains("rowdiet-jvm-pgexact"));
+    void wrongPathsAreErrors(@TempDir Path dir) throws IOException {
+        Path empty = Files.createDirectories(dir.resolve("empty"));
+        RowdietException missing =
+                assertThrows(RowdietException.class, () -> Rowdiet.analyze(empty.resolve("missing")));
+        assertTrue(missing.getMessage().startsWith("not a directory: "), missing.getMessage());
+        RowdietException noFiles = assertThrows(RowdietException.class, () -> Rowdiet.analyze(empty));
+        assertTrue(noFiles.getMessage().startsWith("no .sql files in "), noFiles.getMessage());
+        RowdietException second = assertThrows(RowdietException.class, () -> Rowdiet.analyze(
+                List.of(FIXTURES.resolve("optimal"), empty), RowdietConfig.defaults()));
+        assertEquals("no .sql files in " + empty, second.getMessage());
+        RowdietException noDirs = assertThrows(
+                RowdietException.class, () -> Rowdiet.analyze(List.of(), RowdietConfig.defaults()));
+        assertEquals("no migration directory is given", noDirs.getMessage());
     }
 
     @Test
-    void missingDirectoryThrows() {
-        RowdietException e = assertThrows(
-                RowdietException.class,
-                () -> Rowdiet.analyze(List.of(FIXTURES.resolve("does-not-exist")), RowdietConfig.defaults()));
-        assertTrue(e.getMessage().contains("not a directory"));
-    }
-
-    @Test
-    void rawJsonCarriesTheModuleEnvelope() {
-        Analysis analysis = Rowdiet.analyze(List.of(FIXTURES.resolve("optimal")), gated());
-        assertTrue(analysis.rawJson().contains("\"gate_exceeded\":false"));
-        assertTrue(analysis.rawJson().contains("\"parser\":\"sqlparser\""));
-    }
-
-    @Test
-    void partlyKnownTablesRenderAsNotAnalyzable() {
-        String ddl = "CREATE TABLE altered_in_do (a boolean, b bigint NOT NULL);\n"
-                + "DO $$ BEGIN ALTER TABLE altered_in_do ADD COLUMN c int; END $$;\n"
-                + "CREATE TABLE child (a boolean, b bigint NOT NULL) INHERITS (altered_in_do);";
-        String report = TextReport.render(Rowdiet.analyzeSources(List.of(new SqlSource("V1.sql", ddl)), gated()));
-        assertTrue(report.contains("◌ altered_in_do (V1.sql:1) — columns not fully known — not analyzable\n"), report);
-        assertTrue(report.contains("◌ child (V1.sql:3) — columns not fully known — not analyzable\n"), report);
+    void anErrorOfTheModuleBecomesAnException() {
+        RowdietConfig badSpec = RowdietConfig.builder().assumeType("x", "huge").build();
+        RowdietException e = assertThrows(RowdietException.class, () -> analyze(badSpec, "SELECT 1"));
+        assertTrue(e.getMessage().startsWith("rowdiet: "), e.getMessage());
     }
 }

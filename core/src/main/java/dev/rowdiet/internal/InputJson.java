@@ -5,7 +5,7 @@ import dev.rowdiet.SqlSource;
 import java.util.List;
 import java.util.Map;
 
-/** Builds the module's input JSON: {@code {"sources":[...],"assume":[...],"fail_over":N}}. */
+/** Builds the module's input JSON: {@code {"sources":[...],"assume":[...],"after":"133"}}. */
 public final class InputJson {
     private InputJson() {
     }
@@ -37,13 +37,9 @@ public final class InputJson {
             }
             sb.append(']');
         }
-        config.failOver().ifPresent(limit -> sb.append(",\"fail_over\":").append(limit));
-        if (config.failOnDegraded()) {
-            sb.append(",\"fail_on_degraded\":true");
-        }
-        config.baseline().ifPresent(baseline -> {
-            sb.append(",\"baseline\":");
-            baseline.appendCompactTo(sb);
+        config.after().ifPresent(version -> {
+            sb.append(",\"after\":");
+            appendString(sb, version);
         });
         sb.append('}');
         return sb.toString();

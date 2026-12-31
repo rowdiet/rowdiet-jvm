@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * The three-line JUnit guard:
+ * The check as a unit test:
  *
  * <pre>{@code
  * @Test
@@ -17,31 +17,22 @@ public final class RowdietAssert {
     private RowdietAssert() {
     }
 
-    /** Fails when any non-ignored table has avoidable padding ({@code failOver} 0). */
+    /**
+     * Fails when a migration puts its columns in a wasteful order. It also fails when rowdiet cannot read a table or
+     * does not know a type, because a passing test hides warnings. To accept a warning, add the comment
+     * {@code -- rowdiet:ignore <reason>} to the statement, or describe the type with
+     * {@link RowdietConfig.Builder#assumeType}.
+     */
     public static void noAvoidablePadding(Path... migrationDirs) {
         noAvoidablePadding(RowdietConfig.defaults(), migrationDirs);
     }
 
-    /**
-     * Same gate with options: {@code assumeTypes} teaches unknown types; a {@code failOver} set on
-     * the config replaces the default gate of 0; a {@code baseline} freezes accepted debt so only
-     * new tables and regressions fail.
-     */
+    /** The same check with options, such as {@link RowdietConfig.Builder#after}. */
     public static void noAvoidablePadding(RowdietConfig config, Path... migrationDirs) {
-        RowdietConfig effective = effectiveConfig(config);
-        Analysis analysis = Rowdiet.analyze(Arrays.asList(migrationDirs), effective);
-        if (analysis.gateExceeded()) {
-            String summary = analysis.gate()
-                    .map(TextReport::failureParts)
-                    .orElse("avoidable padding above the gate");
-            throw new AssertionError("rowdiet: " + summary + "\n\n" + TextReport.render(analysis));
+        Analysis analysis = Rowdiet.analyze(Arrays.asList(migrationDirs), config);
+        if (!analysis.clean()) {
+            throw new AssertionError(analysis.text(
+                    version -> "RowdietConfig.builder().after(\"" + version + "\")"));
         }
-    }
-
-    private static RowdietConfig effectiveConfig(RowdietConfig config) {
-        if (config.failOver().isPresent() || config.baseline().isPresent()) {
-            return config;
-        }
-        return config.withFailOver(0L);
     }
 }

@@ -5,7 +5,7 @@ public final class Origin {
     private final String source;
     private final int line;
 
-    public Origin(String source, int line) {
+    Origin(String source, int line) {
         this.source = source;
         this.line = line;
     }
