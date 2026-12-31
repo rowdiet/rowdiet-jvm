@@ -169,6 +169,10 @@ class RowdietPluginFunctionalTest {
                     output.contains(MIGRATIONS + "/V1__broken.sql:1: warning: table broken is not checked"), output);
             assertTrue(output.contains("leave them out: rowdiet { after = \"1\" }"), output);
         }
+        BuildResult inActions = gradle(projectDir, Map.of("GITHUB_ACTIONS", "true"), "rowdietCheck").build();
+        assertEquals(TaskOutcome.SUCCESS, outcome(inActions), "without clean");
+        String log = inActions.getOutput();
+        assertEquals(1, log.lines().filter(line -> line.contains("table broken is not checked")).count(), log);
         writeMigration("V1__broken.sql", OPTIMAL_SQL);
         assertEquals(TaskOutcome.SUCCESS, outcome(gradle("rowdietCheck").build()));
         assertEquals(TaskOutcome.UP_TO_DATE, outcome(gradle("rowdietCheck").build()));
