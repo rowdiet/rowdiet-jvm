@@ -8,7 +8,7 @@ Java 11 or later. There is no native binary to install.
 
 ```kotlin
 plugins {
-    id("dev.rowdiet.rowdiet") version "0.2.0"
+    id("dev.rowdiet.rowdiet") version "0.2.1"
 }
 ```
 
@@ -57,7 +57,7 @@ tasks.register<dev.rowdiet.gradle.RowdietCheckTask>("rowdietCheckLedger") {
 <plugin>
   <groupId>dev.rowdiet</groupId>
   <artifactId>rowdiet-maven-plugin</artifactId>
-  <version>0.2.0</version>
+  <version>0.2.1</version>
   <configuration>
     <after>133</after>
   </configuration>
@@ -90,7 +90,7 @@ token.
 ## JUnit
 
 ```java
-// testImplementation("dev.rowdiet:rowdiet-jvm:0.2.0")
+// testImplementation("dev.rowdiet:rowdiet-jvm:0.2.1")
 @Test
 void migrationsWasteNoSpace() {
     RowdietAssert.noAvoidablePadding(

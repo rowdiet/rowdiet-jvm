@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1
+
+Adopts rowdiet **v0.2.1**. The settings stay the same.
+
+- `rowdiet.json` and `json()` have the edit of a finding: its place in the file, in bytes of UTF-8, and the new text.
+
+Fixed:
+
+- A generated column could land above the column that it uses. Postgres refuses that order.
+- The fix missed most SQL that uses the columns by position, such as `SELECT *` in a view or `RETURNS SETOF t`. It now
+  names up to three places to check.
+- Nothing was checked behind a `--` comment that ends with a lone carriage return. A file with such line ends can give
+  new findings.
+
 ## 0.2.0
 
 Adopts rowdiet **v0.2.0**.
