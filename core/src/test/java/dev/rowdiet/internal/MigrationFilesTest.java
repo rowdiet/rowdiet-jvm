@@ -27,7 +27,7 @@ class MigrationFilesTest {
     }
 
     private static List<String> read(Path root, String githubWorkspace, Path... dirs) {
-        return MigrationFiles.read(List.of(dirs), root, githubWorkspace).stream()
+        return MigrationFiles.read(List.of(dirs), root, githubWorkspace).sources().stream()
                 .map(SqlSource::name)
                 .collect(Collectors.toList());
     }
@@ -121,6 +121,44 @@ class MigrationFilesTest {
         touch(dir.resolve("shared/V1.sql"));
         link(dir.resolve("app/migrations"), dir.resolve("shared"));
         assertEquals(List.of("shared/V1.sql"), read(dir, dir.resolve("app/migrations")));
+    }
+
+    @Test
+    void writesTheNewTextsWhereTheFilesAre(@TempDir Path checkout) throws IOException {
+        Path db = Files.createDirectories(checkout.resolve("app/db"));
+        Files.writeString(db.resolve("V1.sql"), "old");
+        Files.writeString(checkout.resolve("elsewhere"), "old");
+        link(db.resolve("V2.sql"), checkout.resolve("elsewhere"));
+        Files.writeString(db.resolve("V3.sql"), "old");
+        MigrationFiles files = MigrationFiles.read(List.of(db), checkout.resolve("app"), checkout.toString());
+        String text = "\ufeffnëw\r\n";
+        files.write(List.of(new SqlSource("app/db/V1.sql", text), new SqlSource("app/db/V2.sql", "new")));
+        assertEquals(text, Files.readString(db.resolve("V1.sql")));
+        assertEquals("new", Files.readString(checkout.resolve("elsewhere")));
+        assertTrue(Files.isSymbolicLink(db.resolve("V2.sql")));
+        assertEquals("old", Files.readString(db.resolve("V3.sql")));
+    }
+
+    @Test
+    void writesNothingWhenOneFileCannotChange(@TempDir Path dir) throws IOException {
+        List<SqlSource> changed = List.of(new SqlSource("V1.sql", "new"), new SqlSource("V2.sql", "new"));
+        for (String name : List.of("V1.sql", "V2.sql")) {
+            Files.writeString(dir.resolve(name), "old");
+        }
+        MigrationFiles files = MigrationFiles.read(List.of(dir), dir, null);
+        Path last = dir.resolve("V2.sql");
+        Files.writeString(last, "odd");
+        RowdietException edited = assertThrows(RowdietException.class, () -> files.write(changed));
+        assertTrue(edited.getMessage().endsWith("V2.sql is no longer as it was read, so rowdiet has changed no file"),
+                edited.getMessage());
+        Files.writeString(last, "old");
+        // The administrator can write to such a file.
+        Assumptions.assumeTrue(last.toFile().setWritable(false) && !Files.isWritable(last));
+        RowdietException readOnly = assertThrows(RowdietException.class, () -> files.write(changed));
+        assertTrue(
+                readOnly.getMessage().contains("V2.sql: java.nio.file.AccessDeniedException"), readOnly.getMessage());
+        assertTrue(readOnly.getMessage().endsWith(", so no file has changed"), readOnly.getMessage());
+        assertEquals("old", Files.readString(dir.resolve("V1.sql")));
     }
 
     @Test

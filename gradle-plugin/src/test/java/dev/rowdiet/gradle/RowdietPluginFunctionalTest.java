@@ -26,6 +26,8 @@ class RowdietPluginFunctionalTest {
             "CREATE TABLE optimal (id bigint, created_at timestamptz, enabled boolean);\n";
     private static final String WASTEFUL_SQL =
             "CREATE TABLE account (enabled boolean, id bigint, priority boolean, created_at timestamptz);\n";
+    private static final String FIXED_SQL =
+            "CREATE TABLE account (enabled boolean, priority boolean, id bigint, created_at timestamptz);\n";
     private static final String PLUGINS = "plugins {\n    base\n    id(\"dev.rowdiet.rowdiet\")\n}\n";
 
     @TempDir
@@ -44,6 +46,10 @@ class RowdietPluginFunctionalTest {
         Path file = projectDir.resolve(path);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content);
+    }
+
+    private String migration(String name) throws IOException {
+        return Files.readString(projectDir.resolve(MIGRATIONS).resolve(name));
     }
 
     private void moveMigration(String from, String to) throws IOException {
@@ -90,7 +96,9 @@ class RowdietPluginFunctionalTest {
                         + " (https://rowdiet.dev). Reordering is free until the migration has run in production.\n"
                         + "  To keep an order, add a comment to the statement: -- rowdiet:ignore <reason>\n"
                         + "  If these migrations have run in production already, leave them out:"
-                        + " rowdiet { after = \"1\" }\n"),
+                        + " rowdiet { after = \"1\" }\n"
+                        + "  If none of the checked migrations has run in production, let rowdiet make the edits:"
+                        + " ./gradlew :rowdietCheck --fix-after=none\n"),
                 output);
         assertTrue(Files.readString(report("rowdiet.json")).contains("\"findings\":[{"));
     }
@@ -194,6 +202,9 @@ class RowdietPluginFunctionalTest {
         String failed = gradle("check", "--configuration-cache").buildAndFail().getOutput();
         assertTrue(failed.contains("> db/ledger/V1__init.sql:1: account wastes"), failed);
         assertTrue(failed.contains("leave them out: after = \"1\" in the task rowdietCheckLedger"), failed);
+        follow("check", ":rowdietCheckLedger --fix-after=0");
+        assertEquals(FIXED_SQL, Files.readString(projectDir.resolve("db/ledger/V1__init.sql")));
+        assertEquals(WASTEFUL_SQL, migration("V1__init.sql"));
     }
 
     @Test
@@ -323,6 +334,132 @@ class RowdietPluginFunctionalTest {
         assertEquals(TaskOutcome.UP_TO_DATE, outcome(second));
     }
 
+    private static void assertNames(String command, String failed) {
+        assertTrue(failed.contains(", let rowdiet make the edits: ./gradlew " + command + "\n"), failed);
+    }
+
+    /** The report of a check names this command, and it works as it stands. */
+    private void follow(String check, String command) {
+        assertNames(command, gradle(check).buildAndFail().getOutput());
+        gradle(command.split(" ")).build();
+    }
+
+    /** Git brings an old file back, and then the task has to run again. */
+    @Test
+    void theCommandInTheReportMakesTheEdits() throws IOException {
+        writeProject("rowdiet { after = \"1\" }");
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        writeMigration("V2__fine.sql", "SELECT 1;\n");
+        writeMigration("V3__more.sql", WASTEFUL_SQL);
+        assertNames(":rowdietCheck --fix-after=2", gradle("rowdietCheck").buildAndFail().getOutput());
+        for (String cache : List.of("Configuration cache entry stored.", "Reusing configuration cache.")) {
+            String output = gradle(":rowdietCheck", "--fix-after=2", "--configuration-cache").build().getOutput();
+            assertTrue(output.contains(cache), output);
+            assertTrue(
+                    output.contains("fixed " + MIGRATIONS + "/V3__more.sql:1: move priority above id\n"
+                            + "Code in other places that uses these columns by position"),
+                    output);
+            assertTrue(output.contains("\nok: 1 new table in 2 migrations after 1\n"), output);
+            assertEquals(FIXED_SQL, migration("V3__more.sql"));
+            writeMigration("V3__more.sql", WASTEFUL_SQL);
+        }
+        assertEquals(WASTEFUL_SQL, migration("V1__init.sql"));
+        String late = gradle("rowdietCheck", "--fix-after", "3", "--configuration-cache").buildAndFail().getOutput();
+        assertTrue(late.contains("> " + MIGRATIONS + "/V3__more.sql:1: account wastes"), late);
+        assertTrue(late.contains("  The migrations up to 3 and files without a version count as run"), late);
+        assertTrue(late.contains("  If they have run in production, leave them out of the check, too: "
+                + "rowdiet { after = \"3\" }\n"), late);
+        assertEquals(WASTEFUL_SQL, migration("V3__more.sql"));
+    }
+
+    @Test
+    void theEditsAreForOneModuleAtATime() throws IOException {
+        writeProject("");
+        write("settings.gradle.kts", "rootProject.name = \"fixture\"\ninclude(\"services:app\")\n");
+        write("services/app/build.gradle.kts", PLUGINS);
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        write("services/app/" + MIGRATIONS + "/V1__init.sql", WASTEFUL_SQL);
+        Path app = projectDir.resolve("services/app/" + MIGRATIONS + "/V1__init.sql");
+        for (String tasks : List.of("rowdietCheck", ":rowdietCheck rowdietCheck")) {
+            String refused = gradle((tasks + " --fix-after=none --continue").split(" ")).buildAndFail().getOutput();
+            for (String task : List.of(":rowdietCheck", ":services:app:rowdietCheck")) {
+                assertTrue(refused.contains("> rowdiet: each check has its own versions, so name one for the edits, "
+                        + "for example: ./gradlew " + task + " --fix-after=VERSION\n"), refused);
+            }
+        }
+        assertEquals(List.of(WASTEFUL_SQL, WASTEFUL_SQL), List.of(migration("V1__init.sql"), Files.readString(app)));
+        follow("services:app:check", ":services:app:rowdietCheck --fix-after=none");
+        assertEquals(List.of(WASTEFUL_SQL, FIXED_SQL), List.of(migration("V1__init.sql"), Files.readString(app)));
+        // The name alone gives the option to both tasks, and only one of them also has its path in front of it.
+        String both = " --fix-after=none rowdietCheck --fix-after=none";
+        Files.writeString(app, WASTEFUL_SQL);
+        gradle((":rowdietCheck" + both).split(" ")).buildAndFail();
+        assertEquals(List.of(FIXED_SQL, WASTEFUL_SQL), List.of(migration("V1__init.sql"), Files.readString(app)));
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        String isolated = " -Dorg.gradle.unsafe.isolated-projects=true";
+        gradle(("services:app:rowdietCheck --rerun" + both + isolated).split(" ")).buildAndFail();
+        assertEquals(List.of(WASTEFUL_SQL, FIXED_SQL), List.of(migration("V1__init.sql"), Files.readString(app)));
+    }
+
+    /** With {@code -p} the user can stand in the folder of another build. */
+    @Test
+    void theCommandStartsTheSameBuild() throws IOException {
+        write("shop/settings.gradle.kts", "includeBuild(\"../bank\")\n");
+        write("bank/settings.gradle.kts", "rootProject.name = \"bank\"\n");
+        write("bank/build.gradle.kts", PLUGINS);
+        write("bank/" + MIGRATIONS + "/V1__init.sql", WASTEFUL_SQL);
+        Path shop = projectDir.resolve("shop");
+        String command = ":bank:rowdietCheck --fix-after=none";
+        String folder = "-Duser.dir=" + projectDir.toRealPath();
+        String script = "-Dorg.gradle.appname=gradlew";
+        assertNames("-p shop " + command,
+                gradle(shop, Map.of(), ":bank:check", folder, script).buildAndFail().getOutput());
+        // The folder of an IDE is not the one in which the user types.
+        assertNames(command, gradle(shop, Map.of(), ":bank:check", folder).buildAndFail().getOutput());
+        gradle(shop, Map.of(), command.split(" ")).build();
+        assertEquals(FIXED_SQL, Files.readString(projectDir.resolve("bank/" + MIGRATIONS + "/V1__init.sql")));
+    }
+
+    @Test
+    void aBuildScriptCannotAskForTheEdits() throws IOException {
+        String setting = "tasks.rowdietCheck { fixAfter = \"none\" }\n";
+        writeProject(setting);
+        writeMigration("V1__init.sql", WASTEFUL_SQL);
+        for (String words : List.of("check", ":rowdietCheck --rerun")) {
+            String refused = gradle(words.split(" ")).buildAndFail().getOutput();
+            assertTrue(refused.contains("for example: ./gradlew :rowdietCheck --fix-after=VERSION"), refused);
+        }
+        assertEquals(WASTEFUL_SQL, migration("V1__init.sql"));
+        // Both paths end in app:rowdietCheck.
+        write("settings.gradle.kts", "include(\"app\", \"services:app\")\n");
+        List<Path> migrations = new ArrayList<>();
+        for (String module : List.of("app/", "services/app/")) {
+            write(module + "build.gradle.kts", PLUGINS + setting);
+            write(module + MIGRATIONS + "/V1__init.sql", WASTEFUL_SQL);
+            migrations.add(projectDir.resolve(module + MIGRATIONS + "/V1__init.sql"));
+        }
+        gradle("app:rowdietCheck", "--fix-after=none", "check", "--continue").buildAndFail();
+        assertEquals(FIXED_SQL, Files.readString(migrations.get(0)));
+        assertEquals(WASTEFUL_SQL, Files.readString(migrations.get(1)));
+    }
+
+    @Test
+    void theCheckAfterTheEditsIsLikeAnyOther() throws IOException {
+        writeProject("rowdiet { assumeTypes.put(\"embedding\", \"fixed:16:d\") }");
+        String byPosition = WASTEFUL_SQL + "INSERT INTO account VALUES (true, 1, true, now());\n";
+        writeMigration("V1__init.sql", byPosition);
+        writeMigration("V2__more.sql", "CREATE TABLE t (a boolean, v embedding, b boolean, w embedding);\n");
+        String output = gradle(projectDir, Map.of("GITHUB_ACTIONS", "true"), "rowdietCheck", "--fix-after=none")
+                .buildAndFail().getOutput();
+        assertTrue(output.contains("fixed " + MIGRATIONS + "/V2__more.sql:1: "), output);
+        assertTrue(output.contains("> " + MIGRATIONS + "/V1__init.sql:1: account wastes"), output);
+        assertTrue(output.contains("  What is left needs an edit by hand: something uses the columns by "), output);
+        assertTrue(output.contains("::error file=" + MIGRATIONS + "/V1__init.sql,line=1,"), output);
+        assertTrue(Files.readString(report("rowdiet.json")).contains("\"findings\":[{"));
+        assertEquals(byPosition, migration("V1__init.sql"));
+        assertEquals("CREATE TABLE t (a boolean, b boolean, v embedding, w embedding);\n", migration("V2__more.sql"));
+    }
+
     /**
      * The plugin compiles against a newer Gradle, so only this test notices a call that 8.8 does not have.
      * Gradle 8.8 runs on Java 22 or older.
@@ -333,5 +470,7 @@ class RowdietPluginFunctionalTest {
         writeMigration("V1__init.sql", WASTEFUL_SQL);
         BuildResult result = gradle("check", "--configuration-cache").withGradleVersion("8.8").buildAndFail();
         assertTrue(result.getOutput().contains("account wastes about 8 bytes per row"), result.getOutput());
+        gradle("rowdietCheck", "--fix-after=none", "--configuration-cache").withGradleVersion("8.8").build();
+        assertEquals(FIXED_SQL, migration("V1__init.sql"));
     }
 }

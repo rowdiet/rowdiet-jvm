@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- The plugins can move the columns in your files: `./gradlew :rowdietCheck --fix-after=141` or
+  `mvn rowdiet:check@default -Drowdiet.fixAfter=141`. The version is the newest one that has run in production, or
+  `none`. When rowdiet can make an edit, the report of a failed check names this command.
+- Library: `Rowdiet.fixSources` makes the same edits in memory. `RowdietConfig.shownAs` replaces the third argument of
+  `analyzeSources`, which only build plugins need.
+
+Fixed:
+
+- Maven: when the shade plugin wrote its reduced POM into `target`, the check looked for the migrations there, found
+  none and passed.
+
 ## 0.2.1
 
 Adopts rowdiet **v0.2.1**. The settings stay the same.
