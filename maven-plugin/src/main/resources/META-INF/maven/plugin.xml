@@ -26,11 +26,11 @@
       <executionStrategy>once-per-session</executionStrategy>
       <parameters>
         <parameter>
-          <name>basedir</name>
+          <name>pomFile</name>
           <type>java.io.File</type>
           <required>true</required>
           <editable>false</editable>
-          <description>The module. Relative migration directories start here.</description>
+          <description>The POM of the module. The default directory of the migrations is in the same folder.</description>
         </parameter>
         <parameter>
           <name>rootDirectory</name>
@@ -40,11 +40,54 @@
           <description>Where Maven runs. The names of the migrations in the report start here.</description>
         </parameter>
         <parameter>
+          <name>executionId</name>
+          <type>java.lang.String</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>The id of this execution, for the command that the report names.</description>
+        </parameter>
+        <parameter>
+          <name>source</name>
+          <type>java.lang.Object</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>CLI when the command line names the goal, and LIFECYCLE when a phase runs it.</description>
+        </parameter>
+        <parameter>
+          <name>modules</name>
+          <type>java.util.List</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>The modules below this one.</description>
+        </parameter>
+        <parameter>
+          <name>reactorProjects</name>
+          <type>java.util.List</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>The modules of this run.</description>
+        </parameter>
+        <parameter>
+          <name>activeProfiles</name>
+          <type>java.util.List</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>The profiles of the command line and of the settings.</description>
+        </parameter>
+        <parameter>
+          <name>injectedProfileIds</name>
+          <type>java.util.Map</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>The profiles that shape this module, for each POM that they are in, and "external" for the
+            settings.</description>
+        </parameter>
+        <parameter>
           <name>migrationDirs</name>
           <type>java.util.List</type>
           <required>false</required>
           <editable>true</editable>
-          <description>Migration directories; default src/main/resources/db/migration.</description>
+          <description>Migration directories, relative to the module; default src/main/resources/db/migration.</description>
         </parameter>
         <parameter>
           <name>after</name>
@@ -52,6 +95,15 @@
           <required>false</required>
           <editable>true</editable>
           <description>Checks only the migrations after this version; the others have run already.</description>
+        </parameter>
+        <parameter>
+          <name>fixAfter</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Moves the columns in the migrations after this version, the newest one that has run in production
+            (none if none has run), and then checks. Only for a command that names the goal:
+            mvn rowdiet:check@default -Drowdiet.fixAfter=141</description>
         </parameter>
         <parameter>
           <name>assumeTypes</name>
@@ -76,9 +128,17 @@
         </parameter>
       </parameters>
       <configuration>
-        <basedir implementation="java.io.File" default-value="${project.basedir}"/>
+        <!-- During the build, flatten changes ${project.file}, and shade can change ${project.basedir}, too. -->
+        <pomFile implementation="java.io.File" default-value="${project.model.pomFile}"/>
         <rootDirectory implementation="java.io.File" default-value="${session.executionRootDirectory}"/>
+        <executionId implementation="java.lang.String" default-value="${mojo.executionId}"/>
+        <source implementation="java.lang.Object" default-value="${mojo.source}"/>
+        <modules implementation="java.util.List" default-value="${project.modules}"/>
+        <reactorProjects implementation="java.util.List" default-value="${reactorProjects}"/>
+        <activeProfiles implementation="java.util.List" default-value="${session.request.activeProfiles}"/>
+        <injectedProfileIds implementation="java.util.Map" default-value="${project.injectedProfileIds}"/>
         <after implementation="java.lang.String">${rowdiet.after}</after>
+        <fixAfter implementation="java.lang.String">${rowdiet.fixAfter}</fixAfter>
         <reportFile implementation="java.io.File" default-value="${project.build.directory}/rowdiet/rowdiet.json"/>
         <skip implementation="boolean" default-value="false">${rowdiet.skip}</skip>
       </configuration>

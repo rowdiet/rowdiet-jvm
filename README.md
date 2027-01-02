@@ -8,7 +8,7 @@ Java 11 or later. There is no native binary to install.
 
 ```kotlin
 plugins {
-    id("dev.rowdiet.rowdiet") version "0.2.1"
+    id("dev.rowdiet.rowdiet") version "0.2.2"
 }
 ```
 
@@ -23,6 +23,7 @@ Execution failed for task ':rowdietCheck'.
   Postgres pads columns to align them, so their order changes the size of the rows (https://rowdiet.dev). Reordering is free until the migration has run in production.
   To keep an order, add a comment to the statement: -- rowdiet:ignore <reason>
   If these migrations have run in production already, leave them out: rowdiet { after = "2" }
+  If no migration after 1 has run in production, let rowdiet make the edits: ./gradlew :rowdietCheck --fix-after=1
 ```
 
 You set `after` once, on the day you start. The older files teach rowdiet your tables, and the later
@@ -57,7 +58,7 @@ tasks.register<dev.rowdiet.gradle.RowdietCheckTask>("rowdietCheckLedger") {
 <plugin>
   <groupId>dev.rowdiet</groupId>
   <artifactId>rowdiet-maven-plugin</artifactId>
-  <version>0.2.1</version>
+  <version>0.2.2</version>
   <configuration>
     <after>133</after>
   </configuration>
@@ -82,6 +83,37 @@ one run. A second sequence of versions needs an execution of its own:
 </execution>
 ```
 
+## Let rowdiet move the columns
+
+When rowdiet can make an edit, the report of a failed check names the command for it:
+
+```
+$ ./gradlew :rowdietCheck --fix-after=1
+fixed src/main/resources/db/migration/V2__add_payment.sql:1: move disputed above amount
+Code in other places that uses these columns by position (INSERT without column names, SELECT *) needs the new order.
+ok: 2 new tables in 2 migrations
+```
+
+In Maven it looks like this: `mvn rowdiet:check@default -Drowdiet.fixAfter=1`. The name behind the `@` is the id of the
+execution.
+
+The command names the module and, in Maven, the profiles of your POMs that you have switched on. It leaves out your
+other options, because they can hold a password. If one of them chooses the migrations, add it, for example
+`-Pdb=ledger` in Gradle or `-Ddb=ledger` in Maven.
+
+The run first moves the columns in the migrations after this version, and then it checks. A migration that has run must
+not change. So make sure that the version is the newest one that has run in production, or `none`. The `after` of your
+build is usually older.
+
+Each check has its own versions, so make the edits for one check at a time. The command names it with the path of the
+task in Gradle, and with the folder of the module (`-f`) and the id in Maven. Run it alone, and build after it. A build
+in the same command can still pack the old files.
+
+Some edits are left to you, and the report still names them. The [README of rowdiet][fix] says more about the edits, and
+what to do about the checksums of your migration tool.
+
+[fix]: https://github.com/rowdiet/rowdiet#let-rowdiet-move-the-columns
+
 ## GitHub Actions
 
 Both plugins show the findings next to the migration in the pull request. This needs no setting and no
@@ -90,7 +122,7 @@ token.
 ## JUnit
 
 ```java
-// testImplementation("dev.rowdiet:rowdiet-jvm:0.2.1")
+// testImplementation("dev.rowdiet:rowdiet-jvm:0.2.2")
 @Test
 void migrationsWasteNoSpace() {
     RowdietAssert.noAvoidablePadding(

@@ -9,12 +9,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class RowdietAnalyzeTest {
     private static final Path FIXTURES = Path.of("src", "test", "resources", "fixtures");
     private static final String WASTEFUL = "CREATE TABLE t (a boolean, b bigint, c boolean, d bigint);";
+    private static final String FIXED = "CREATE TABLE t (a boolean, c boolean, b bigint, d bigint);";
 
     private static Analysis analyze(RowdietConfig config, String... migrations) {
         SqlSource[] sources = new SqlSource[migrations.length];
@@ -26,6 +28,10 @@ class RowdietAnalyzeTest {
 
     private static Analysis analyze(Path... migrationDirs) {
         return Rowdiet.analyze(List.of(migrationDirs), RowdietConfig.defaults());
+    }
+
+    private static List<String> sql(List<SqlSource> sources) {
+        return sources.stream().map(source -> source.name() + ": " + source.sql()).collect(Collectors.toList());
     }
 
     private static RowdietConfig after(String version) {
@@ -70,6 +76,56 @@ class RowdietAnalyzeTest {
         Analysis analysis = analyze(FIXTURES.resolve("optimal"));
         assertEquals(Analysis.Status.CLEAN, analysis.status());
         assertEquals("ok: 1 new table in 1 migration\n", analysis.text());
+    }
+
+    @Test
+    void aFixReturnsTheNewTextsAndChecksThem() {
+        // The table comes with a byte order mark, and some characters take more than one byte.
+        String table = "\ufeffCREATE TABLE größe (a boolean, \"✓\" bigint, c boolean, d bigint);\r\n";
+        List<SqlSource> sources = List.of(
+                new SqlSource("V1.sql", WASTEFUL),
+                new SqlSource("V2.sql", table),
+                new SqlSource("V3.sql", "SELECT 1;"));
+        Fixed fixed = Rowdiet.fixSources(sources, after("1"), "1");
+        String log = "fixed V2.sql:1: move c above ✓\nCode in other places that uses these columns by position ";
+        assertTrue(fixed.edits().startsWith(log), fixed.edits());
+        String moved = "\ufeffCREATE TABLE größe (a boolean, c boolean, \"✓\" bigint, d bigint);\r\n";
+        assertEquals(List.of("V2.sql: " + moved), sql(fixed.changed()));
+        assertEquals("ok: 1 new table in 2 migrations after 1\n", fixed.analysis().text());
+        List<SqlSource> all = Rowdiet.fixSources(sources, RowdietConfig.defaults(), "none").changed();
+        assertEquals(List.of("V1.sql: " + FIXED, "V2.sql: " + moved), sql(all));
+    }
+
+    @Test
+    void aFixLeavesWhatItCannotDo() {
+        SqlSource byPosition = new SqlSource("V1.sql", WASTEFUL + " INSERT INTO t VALUES (true, 1, true, 2);");
+        Fixed fixed = Rowdiet.fixSources(List.of(byPosition), RowdietConfig.defaults(), "none");
+        assertEquals("", fixed.edits());
+        assertEquals(List.of(), fixed.changed());
+        assertEquals(Analysis.Status.FINDINGS, fixed.analysis().status());
+        assertTrue(fixed.analysis().text().contains("\nWhat is left needs an edit by hand: "), fixed.analysis().text());
+    }
+
+    @Test
+    void aFixCannotBeginBeforeTheCheck() {
+        List<SqlSource> sources = List.of(new SqlSource("V1.sql", WASTEFUL), new SqlSource("V2.sql", "SELECT 1;"));
+        RowdietException error = assertThrows(
+                RowdietException.class, () -> Rowdiet.fixSources(sources, after("2"), "1"));
+        assertEquals(
+                "rowdiet: `after` says that the migrations up to 2 have run, so the edits cannot begin before that",
+                error.getMessage());
+        assertThrows(NullPointerException.class, () -> Rowdiet.fixSources(sources, after("1"), null));
+    }
+
+    @Test
+    void onlyABuildPluginNamesACommandForTheEdits() {
+        String text = analyze(RowdietConfig.defaults(), WASTEFUL).text();
+        assertTrue(text.endsWith("leave them out: RowdietConfig.defaults().after(\"1\")\n"), text);
+        RowdietConfig plugin =
+                RowdietConfig.defaults().shownAs("after: {}", "fix {}").after(null).assumeTypes(Map.of());
+        String shown = analyze(plugin, WASTEFUL).text();
+        assertTrue(shown.endsWith("leave them out: after: 1\nIf none of the checked migrations has run in production,"
+                + " let rowdiet make the edits: fix none\n"), shown);
     }
 
     @Test

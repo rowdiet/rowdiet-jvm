@@ -9,15 +9,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
-/** Finds the files that rowdiet reads in a folder. The module puts them in the order of their versions. */
+/** The migrations in some folders, as they were read. The module puts them in the order of their versions. */
 public final class MigrationFiles {
+    private final List<SqlSource> sources = new ArrayList<>();
+    private final Map<String, Path> paths = new LinkedHashMap<>();
+
     private MigrationFiles() {
     }
 
@@ -26,7 +33,7 @@ public final class MigrationFiles {
      * elsewhere keep the path as given. GitHub finds a file by its path in the checkout, so there the names start at
      * {@code githubWorkspace}, unless it is null, empty or somewhere else.
      */
-    public static List<SqlSource> read(List<Path> dirs, Path root, String githubWorkspace) {
+    public static MigrationFiles read(List<Path> dirs, Path root, String githubWorkspace) {
         if (dirs.isEmpty()) {
             throw new RowdietException("no migration directory is given");
         }
@@ -36,7 +43,7 @@ public final class MigrationFiles {
             canonicalRoot = canonicalRoot.startsWith(checkout) ? checkout : canonicalRoot;
         }
         Set<Path> seen = new HashSet<>();
-        List<SqlSource> sources = new ArrayList<>();
+        MigrationFiles migrations = new MigrationFiles();
         for (Path dir : dirs) {
             if (!Files.isDirectory(dir)) {
                 throw new RowdietException("not a directory: " + dir);
@@ -50,12 +57,53 @@ public final class MigrationFiles {
                 Path file = dir.resolve(relative);
                 if (seen.add(canonical(file))) {
                     Path inside = canonicalDir.resolve(relative);
-                    sources.add(source(
-                            inside.startsWith(canonicalRoot) ? canonicalRoot.relativize(inside) : file, file));
+                    migrations.add(inside.startsWith(canonicalRoot) ? canonicalRoot.relativize(inside) : file, file);
                 }
             }
         }
+        return migrations;
+    }
+
+    private void add(Path name, Path file) {
+        SqlSource source = new SqlSource(name.toString().replace(file.getFileSystem().getSeparator(), "/"), text(file));
+        sources.add(source);
+        paths.put(source.name(), file);
+    }
+
+    public List<SqlSource> sources() {
         return sources;
+    }
+
+    /**
+     * Writes the new texts of some of these migrations. No file changes when one of them cannot, or when it is no
+     * longer as it was read.
+     */
+    public void write(List<SqlSource> changed) {
+        Map<String, String> read = sources.stream().collect(Collectors.toMap(SqlSource::name, SqlSource::sql));
+        for (SqlSource source : changed) {
+            Path file = paths.get(source.name());
+            try {
+                // Opens the file like the loop below, and leaves its content alone.
+                Files.newOutputStream(file, StandardOpenOption.WRITE).close();
+            } catch (IOException e) {
+                throw new RowdietException("cannot write " + file + ": " + e + ", so no file has changed", e);
+            }
+            if (!text(file).equals(read.get(source.name()))) {
+                throw new RowdietException(file + " is no longer as it was read, so rowdiet has changed no file");
+            }
+        }
+        List<String> written = new ArrayList<>();
+        for (SqlSource source : changed) {
+            Path file = paths.get(source.name());
+            written.add(source.name());
+            try {
+                // An edit keeps the length of a file, so a full disk leaves no empty one behind.
+                Files.write(file, source.sql().getBytes(StandardCharsets.UTF_8), StandardOpenOption.WRITE);
+            } catch (IOException e) {
+                String names = String.join(", ", written);
+                throw new RowdietException("cannot write " + file + ": " + e + ". Check what has changed: " + names, e);
+            }
+        }
     }
 
     /** Whether the folder is there and holds migrations. */
@@ -97,10 +145,9 @@ public final class MigrationFiles {
         });
     }
 
-    private static SqlSource source(Path name, Path file) {
+    private static String text(Path file) {
         try {
-            String sql = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-            return new SqlSource(name.toString().replace(file.getFileSystem().getSeparator(), "/"), sql);
+            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new RowdietException("cannot read " + file + ": " + e, e);
         }
