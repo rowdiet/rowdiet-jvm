@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
+
+Adopts rowdiet **v0.2.2**. The settings stay the same.
 
 - The plugins can move the columns in your files: `./gradlew :rowdietCheck --fix-after=141` or
   `mvn rowdiet:check@default -Drowdiet.fixAfter=141`. The version is the newest one that has run in production, or
